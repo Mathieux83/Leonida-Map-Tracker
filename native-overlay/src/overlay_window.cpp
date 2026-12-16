@@ -399,6 +399,7 @@ void OverlayWindow::threadMain() {
             m_state.cfg.menuKeyName.c_str(), m_state.cfg.overlayToggleKeyName.c_str());
 
     auto lastTime = std::chrono::steady_clock::now();
+    auto lastPresentEnd = lastTime;
     MapProjectionExtent projectionExtent;
     float loggedProjectionW = 0.0f, loggedProjectionH = 0.0f;
     MSG msg{};
@@ -675,6 +676,20 @@ void OverlayWindow::threadMain() {
             if (m_state.nativeMap.active) ++drawn;
             float viewW = static_cast<float>(m_width) * (96.0f / m_dpi);
             float viewH = static_cast<float>(m_height) * (96.0f / m_dpi);
+            // Pace presents to the display: with Present(0) the latency waitable does
+            // not throttle this composition swapchain (measured ~700 presents/s), and
+            // the queue-full backpressure still stalls Present for ~15 ms. One present
+            // per display period at most, timed from the previous present's return.
+            {
+                const double sinceMs =
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - lastPresentEnd).count();
+                if (sinceMs < 6.5) {
+                    LARGE_INTEGER due{};
+                    due.QuadPart = -static_cast<LONGLONG>((6.5 - sinceMs) * 10000.0);
+                    if (shortWait && SetWaitableTimer(shortWait, &due, 0, nullptr, nullptr, FALSE))
+                        WaitForSingleObject(shortWait, 20);
+                }
+            }
             const auto diagT0 = std::chrono::steady_clock::now();
             m_ui.render(m_d2dCtx.Get(), m_state, m_icons, tel, viewW, viewH);
             const auto diagT1 = std::chrono::steady_clock::now();
@@ -684,6 +699,7 @@ void OverlayWindow::threadMain() {
             // camera sample. The composition swapchain does not tear.
             HRESULT hr = m_swapChain->Present(0, 0);
             const auto diagT2 = std::chrono::steady_clock::now();
+            lastPresentEnd = diagT2;
             ++diagPresents;
             const double rMs = std::chrono::duration<double, std::milli>(diagT1 - diagT0).count();
             const double pMs = std::chrono::duration<double, std::milli>(diagT2 - diagT1).count();
