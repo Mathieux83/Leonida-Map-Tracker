@@ -410,7 +410,7 @@ void OverlayWindow::threadMain() {
     // Diagnostic build: one CSV row per second (gate diffs, presents, capture health)
     std::FILE* diagFile = nullptr;
     double diagNextSec = 0.0;
-    long diagPresents = 0, diagActiveToggles = 0, diagVisibleToggles = 0;
+    long diagPresents = 0, diagDropped = 0, diagActiveToggles = 0, diagVisibleToggles = 0;
     double diagRenderMsSum = 0.0, diagRenderMsMax = 0.0, diagPresentMsSum = 0.0, diagPresentMsMax = 0.0;
     bool diagPrevActive = false, diagPrevVisible = false;
     if (auto diagPath = m_state.baseDir / "diag-gate.csv"; (diagFile = std::fopen(diagPath.string().c_str(), "w")) != nullptr) {
@@ -419,7 +419,7 @@ void OverlayWindow::threadMain() {
                      "diff_hovered,diff_player,diff_syncdelay,diff_collected,diff_other,diff_firstvalid,presents,"
                      "render_ms_avg,render_ms_max,present_ms_avg,present_ms_max,active_toggles,visible_toggles,"
                      "polls,capture_fail,hold_ok,hold_expired,pushes_new,gaps65,max_gap_ms,sync_delay_ms,est_frame_ms,"
-                     "max_center_drift,max_zoom_drift\n");
+                     "max_center_drift,max_zoom_drift,dropped\n");
         std::fflush(diagFile);
     }
     UpdateCheck updates;
@@ -697,20 +697,29 @@ void OverlayWindow::threadMain() {
             // paces us to scanout; Present(1) blocked a second time on vsync and
             // stalled the loop for 17-29 ms regularly (measured), delaying the next
             // camera sample. The composition swapchain does not tear.
-            HRESULT hr = m_swapChain->Present(0, 0);
+            // DO_NOT_WAIT: never block the loop on composition backpressure (measured
+            // 13-30 ms stalls in every pacing variant). If the previous frame is still
+            // being composed, drop this one and redraw with a fresh sample next
+            // iteration instead of presenting late.
+            HRESULT hr = m_swapChain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
             const auto diagT2 = std::chrono::steady_clock::now();
-            lastPresentEnd = diagT2;
-            ++diagPresents;
             const double rMs = std::chrono::duration<double, std::milli>(diagT1 - diagT0).count();
             const double pMs = std::chrono::duration<double, std::milli>(diagT2 - diagT1).count();
             diagRenderMsSum += rMs;
             if (rMs > diagRenderMsMax) diagRenderMsMax = rMs;
             diagPresentMsSum += pMs;
             if (pMs > diagPresentMsMax) diagPresentMsMax = pMs;
-            if (SUCCEEDED(hr)) {
-                m_latencyTokenConsumed = false;
-            } else if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
-                initGraphics(m_width, m_height);
+            if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
+                ++diagDropped;
+                m_redraw.reset();  // the dropped picture must be drawn again
+            } else {
+                ++diagPresents;
+                lastPresentEnd = diagT2;
+                if (SUCCEEDED(hr)) {
+                    m_latencyTokenConsumed = false;
+                } else if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+                    initGraphics(m_width, m_height);
+                }
             }
         } else {
             Sleep(16);
@@ -729,7 +738,7 @@ void OverlayWindow::threadMain() {
             const auto& gs = m_redraw.stats;
             std::fprintf(diagFile,
                          "%.3f,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%.3f,%.3f,%.3f,%.3f,%ld,%ld,"
-                         "%ld,%ld,%ld,%ld,%ld,%ld,%.1f,%d,%.2f,%.4f,%.5f\n",
+                         "%ld,%ld,%ld,%ld,%ld,%ld,%.1f,%d,%.2f,%.4f,%.5f,%ld\n",
                          nowSec, gs.calls, gs.redraws, gs.skips, gs.liveFrames, gs.diffCamera, gs.diffCenterZoom,
                          gs.diffInterior, gs.diffHovered, gs.diffPlayer, gs.diffSyncDelay, gs.diffCollected,
                          gs.diffOther, gs.diffFirstValid, diagPresents,
@@ -738,11 +747,12 @@ void OverlayWindow::threadMain() {
                          diagVisibleToggles, m_mapCam.diagPolls, m_mapCam.diagCaptureFail, m_mapCam.diagHoldOk,
                          m_mapCam.diagHoldExpired, m_mapCam.syncBuf().diagPushesNew, m_mapCam.syncBuf().diagGaps65,
                          m_mapCam.syncBuf().diagMaxGapMs, m_state.syncDelayMs(), m_mapCam.gameFrameSec() * 1000.0,
-                         gs.maxCenterDrift, gs.maxZoomDrift);
+                         gs.maxCenterDrift, gs.maxZoomDrift, diagDropped);
             std::fflush(diagFile);
             m_redraw.resetStats();
             m_mapCam.resetDiag();
             diagPresents = 0;
+            diagDropped = 0;
             diagActiveToggles = 0;
             diagVisibleToggles = 0;
             diagRenderMsSum = diagRenderMsMax = diagPresentMsSum = diagPresentMsMax = 0.0;
