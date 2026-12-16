@@ -25,6 +25,7 @@
 #include "../src/native_map_cam.h"
 #include "../src/collect_notice.h"
 #include "../src/overlay_style.h"
+#include "../src/pin_sprites.h"
 #include "../src/redraw_gate.h"
 #include "../src/tile_manager.h"
 #include "../src/setup_guide.h"
@@ -707,9 +708,23 @@ int main(int argc, char** argv) {
         buf.push(3.124, s3);  // last seen stationary
         auto s4 = makePanSnap(1400.0f, 500.0f);
         buf.push(3.140, s4);
-        // Sample at now=3.172 with delay=40ms -> targetT=3.132 (midpoint between anchor@3.124 and s4@3.140)
+        // The anchor is spread one estimated game frame back (est ~= 21 ms after
+        // the 22 ms gaps above), not placed at the last poll that saw s3: the
+        // delayed sample starts moving earlier instead of holding still for the
+        // whole sync delay and then crossing a game frame of motion in 4 ms.
+        // Sample at now=3.172 with delay=40ms -> targetT=3.132, between
+        // anchor@3.119 and s4@3.140: 1300 + 100 * 0.619 ~= 1361.9.
         CHECK(buf.sample(3.172, 40, out));
-        CHECK(std::fabs(out.camCenterX - 1350.0f) < 1.0f);
+        CHECK(std::fabs(out.camCenterX - 1361.9f) < 1.0f);
+
+        // One long game frame (110 ms) in the middle of a pan: the pins hold, then follow the map
+        buf.push(3.162, makePanSnap(1500.0f, 500.0f));
+        buf.push(3.268, makePanSnap(1500.0f, 500.0f));
+        buf.push(3.272, makePanSnap(2000.0f, 500.0f));
+        CHECK(buf.sample(3.300, 40, out));  // targetT=3.260: the map has not jumped yet
+        CHECK(std::fabs(out.camCenterX - 1500.0f) < 1.0f);
+        CHECK(buf.sample(3.312, 40, out));
+        CHECK(std::fabs(out.camCenterX - 2000.0f) < 1.0f);
     }
     std::printf("[PASS] CameraSyncBuffer latency compensation, dedup, resting anchor & stop-decay verified\n");
 
@@ -1661,6 +1676,112 @@ int main(int argc, char** argv) {
     CHECK(!st.visiblePins.empty());
     std::printf("[PASS] Native map projection rendered %zu visible markers in viewport\n", st.visiblePins.size());
 
+    // Pin sprites (point 2 of issue #3): tier maths, baked alphas, and a
+    // pixel comparison of the sprite against the direct drawing.
+    {
+        CHECK(lmap::pinSpriteTier(7.5f) == 15);
+        CHECK(lmap::pinSpriteTier(7.74f) == 15);
+        CHECK(lmap::pinSpriteTier(7.76f) == 16);
+        CHECK(lmap::pinSpriteTierRadius(20) == 10.0f);
+        CHECK(lmap::pinSpriteHalf(13.5f) > 13.5f + 1.6f);
+        CHECK(lmap::pinSpriteHalf(7.5f) > 7.5f * 0.72f + 4.4f);
+        const auto bakedColl = lmap::pinSpriteBakedAlphas(true, true);
+        CHECK(bakedColl.icon == 0.40f && bakedColl.badge == 0.96f);
+        const auto bakedPlain = lmap::pinSpriteBakedAlphas(false, false);
+        CHECK(bakedPlain.bg == 0.88f && bakedPlain.ring == 1.0f);
+
+        const lmap::Category* spriteCat = nullptr;
+        for (const auto& c : st.data.mapgenie.categories) {
+            if (c.iconRect.valid()) { spriteCat = &c; break; }
+        }
+        CHECK(spriteCat != nullptr);
+
+        lmap::PinSprites sprites;
+        CHECK(!sprites.draw(d2dCtx.Get(), icons.mapgenieAtlas(), spriteCat, 80.0f, 80.0f, 10.0f, false, 1.0f));
+        CHECK(sprites.init(d2dCtx.Get()));
+
+        auto makeTarget = [&]() {
+            Microsoft::WRL::ComPtr<ID2D1Bitmap1> bmp;
+            d2dCtx->CreateBitmap(D2D1::SizeU(160, 160), nullptr, 0, bp, &bmp);
+            return bmp;
+        };
+        auto readPixels = [&](ID2D1Bitmap1* from) {
+            std::vector<uint8_t> px;
+            Microsoft::WRL::ComPtr<ID2D1Bitmap1> copy;
+            const auto props = D2D1::BitmapProperties1(
+                D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, from->GetPixelFormat());
+            if (FAILED(d2dCtx->CreateBitmap(from->GetPixelSize(), nullptr, 0, props, &copy)) ||
+                FAILED(copy->CopyFromBitmap(nullptr, from, nullptr))) return px;
+            D2D1_MAPPED_RECT map{};
+            if (FAILED(copy->Map(D2D1_MAP_OPTIONS_READ, &map))) return px;
+            const UINT w = from->GetPixelSize().width, h = from->GetPixelSize().height;
+            for (UINT yy = 0; yy < h; ++yy) {
+                const uint8_t* row = map.bits + yy * map.pitch;
+                px.insert(px.end(), row, row + w * 4);
+            }
+            copy->Unmap();
+            return px;
+        };
+
+        // Direct drawing of a collected pin (alpha 1: body at 0.40, badge at 0.96)
+        Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+        CHECK(SUCCEEDED(d2dCtx->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &brush)));
+        auto directBmp = makeTarget();
+        CHECK(directBmp != nullptr);
+        d2dCtx->SetTarget(directBmp.Get());
+        d2dCtx->BeginDraw();
+        d2dCtx->Clear(D2D1::ColorF(0, 0, 0, 0));
+        lmap::PinSprites::drawBody(d2dCtx.Get(), brush.Get(), icons.mapgenieAtlas(), spriteCat,
+                                   80.0f, 80.0f, 10.0f, 0.84f * 0.40f, 0.90f * 0.40f, 0.40f);
+        lmap::PinSprites::drawBadge(d2dCtx.Get(), brush.Get(), 80.0f, 80.0f, 10.0f, 0.96f);
+        CHECK(SUCCEEDED(d2dCtx->EndDraw()));
+
+        // Same pin through the sprite: queued first, drawn after buildPending
+        auto spriteBmp = makeTarget();
+        CHECK(spriteBmp != nullptr);
+        d2dCtx->SetTarget(spriteBmp.Get());
+        d2dCtx->BeginDraw();
+        d2dCtx->Clear(D2D1::ColorF(0, 0, 0, 0));
+        CHECK(!sprites.draw(d2dCtx.Get(), icons.mapgenieAtlas(), spriteCat, 80.0f, 80.0f, 10.0f, true, 1.0f));
+        CHECK(SUCCEEDED(d2dCtx->EndDraw()));
+        sprites.buildPending();
+        CHECK(sprites.cachedCount() == 1);
+        d2dCtx->BeginDraw();
+        d2dCtx->Clear(D2D1::ColorF(0, 0, 0, 0));
+        CHECK(sprites.draw(d2dCtx.Get(), icons.mapgenieAtlas(), spriteCat, 80.0f, 80.0f, 10.0f, true, 1.0f));
+        CHECK(SUCCEEDED(d2dCtx->EndDraw()));
+
+        const std::vector<uint8_t> directPx = readPixels(directBmp.Get());
+        const std::vector<uint8_t> spritePx = readPixels(spriteBmp.Get());
+        CHECK(!directPx.empty() && directPx.size() == spritePx.size());
+        double diffSum = 0.0;
+        std::size_t bigDiff = 0;
+        for (std::size_t i = 0; i < directPx.size(); ++i) {
+            const int d = std::abs(static_cast<int>(directPx[i]) - static_cast<int>(spritePx[i]));
+            diffSum += d;
+            if (d > 32) ++bigDiff;
+        }
+        const double meanDiff = diffSum / static_cast<double>(directPx.size());
+        CHECK(meanDiff <= 4.0);
+        CHECK(bigDiff * 50 < directPx.size());  // under 2% of channels far apart (antialiasing)
+
+        // The collected badge is green in the sprite, inside the badge disc
+        const std::size_t badgeIdx = (75 * 160 + 89) * 4;  // BGRA at (89, 75)
+        CHECK(spritePx[badgeIdx + 1] > 120 && spritePx[badgeIdx + 1] > spritePx[badgeIdx + 2]);
+
+        // A far tier evicts the old one: the radius-10 sprite is queued again
+        d2dCtx->BeginDraw();
+        CHECK(!sprites.draw(d2dCtx.Get(), icons.mapgenieAtlas(), spriteCat, 80.0f, 80.0f, 20.0f, true, 1.0f));
+        CHECK(SUCCEEDED(d2dCtx->EndDraw()));
+        sprites.buildPending();
+        d2dCtx->BeginDraw();
+        CHECK(!sprites.draw(d2dCtx.Get(), icons.mapgenieAtlas(), spriteCat, 80.0f, 80.0f, 10.0f, true, 1.0f));
+        CHECK(SUCCEEDED(d2dCtx->EndDraw()));
+
+        d2dCtx->SetTarget(rt.Get());
+        std::printf("[PASS] Pin sprites match the direct drawing (mean diff %.2f)\n", meanDiff);
+    }
+
     // Test every language across all 3 tabs, including the language and sync delay buttons.
     st.menuOpen = true;
     st.pinnedMarker = {lmap::MapSource::Gamersky, 0};
@@ -1948,6 +2069,149 @@ int main(int argc, char** argv) {
             }
         }
         st.setupOpen = false;
+
+        // The 100% tab: the figures of a real game, a line clicked, the player's filters back untouched
+        {
+            const auto& lines = lmap::progressLines();
+            int weights = 0;
+            for (const auto& l : lines) {
+                weights += l.weight;
+                for (int cid : l.categories) CHECK(st.data.mapgenie.catIdToIndex.count(cid) == 1);
+            }
+            CHECK(weights == 100);
+            const float real[] = {52.47f, 72.27f, 38.461540f, 9.090909f, 0.0f, 5.882353f, 14.0f, 63.66f, 22.16f, 1.44f, 0.0f, 55.145f,
+                                  100.0f, 0.0f, 11.0f, 24.242424f, 73.333336f, 13.333333f, 18.0f, 0.0f, 11.428571f, 3.3333333f, 10.0f, 0.0f,
+                                  50.0f, 0.0f, 0.0f, 2.2222223f, 2.3809524f, 2.6666667f, 20.0f, 0.0f, 92.5f, 92.0f, 30.0f};
+            static_assert(std::size(real) == lmap::kProgressLines);
+            double sum = 0.0;
+            for (size_t i = 0; i < lines.size(); ++i) {
+                st.gameProgress.share[i] = real[i];
+                sum += lines[i].weight * real[i] / 100.0;
+            }
+            CHECK(std::fabs(sum - 40.717) < 0.002);  // the total the game gave with these lines
+            auto line = [&](const char* key) {
+                for (int i = 0; i < static_cast<int>(lines.size()); ++i) if (std::string(lines[i].textKey) == key) return i;
+                return -1;
+            };
+            CHECK(lmap::progressCount(lines[line("progress.tasks")], 72.27f) == 73);
+            CHECK(lmap::progressCount(lines[line("progress.underwater")], 24.242424f) == 8);
+            CHECK(lmap::progressCount(lines[line("progress.drugs")], 63.66f) == 63660);
+            CHECK(lmap::progressCount(lines[0], -1.0f) == -1);
+            CHECK(lmap::checkedShare(true, std::nanf("")) < 0.0f && lmap::checkedShare(false, 5.0f) < 0.0f &&
+                  lmap::checkedShare(true, 1e9f) < 0.0f && lmap::checkedShare(true, 100.2f) == 100.0f);
+            CHECK(lmap::groupShare(lmap::GameProgress{}, 1) < 0.0f);
+            CHECK(std::fabs(lmap::groupShare(st.gameProgress, 2) - 71.5f) < 0.01f);
+            CHECK(lmap::groupedNumber(250000, true) == L"250,000" && lmap::groupedNumber(999, true) == L"999" &&
+                  lmap::groupedNumber(1000, false) == L"1\x202F" L"000");
+
+            st.cfg.source = lmap::MapSource::MapGenie;
+            st.data.mapgenie.applyPresetCoreCollectibles();
+            const auto mine = lmap::shownInAll(st);
+            st.saveFilters();
+            auto fileText = [&] {
+                std::ifstream in(st.data.filtersPath, std::ios::binary);
+                return std::string(std::istreambuf_iterator<char>(in), {});
+            };
+            const std::string written = fileText();
+            CHECK(!written.empty() && click(lmap::BTN_TAB_PROGRESS) && st.activeTab == lmap::MenuTab::Progress);
+            draw();
+            CHECK(st.menuRows.size() == lines.size() + lmap::kProgressGroups);
+            auto clickLine = [&](const char* key) {
+                for (size_t i = 0; i < st.menuRows.size(); ++i) {
+                    if (st.menuRows[i].kind != lmap::MenuListRow::Kind::ProgressItem || st.menuRows[i].progressIdx != line(key)) continue;
+                    st.listScroll = std::clamp(static_cast<float>(i) * 31.0f - 60.0f, 0.0f, st.listMaxScroll);
+                    draw();
+                    const float y = st.listRect.top + static_cast<float>(i) * 31.0f - st.listScroll + 12.0f;
+                    input.onLButtonDown(st, bridge, tel, st.listRect.left + 60.0f, y);
+                    input.onLButtonUp(st);
+                    draw();
+                    return true;
+                }
+                return false;
+            };
+            auto shownOnly = [&](const char* key) {
+                for (const auto& c : st.data.gamersky.categories) if (c.enabled) return false;
+                const auto& ids = lines[line(key)].categories;
+                for (const auto& c : st.data.mapgenie.categories) {
+                    if (c.enabled != (std::find(ids.begin(), ids.end(), c.id) != ids.end())) return false;
+                }
+                return true;
+            };
+            const bool hide = st.cfg.hideCollected;
+            st.cfg.hideCollected = false;
+            CHECK(clickLine("progress.flamingos"));
+            CHECK(st.progressFocus == line("progress.flamingos") && shownOnly("progress.flamingos") && st.hidingCollected());
+            st.saveFilters();
+            CHECK(fileText() == written);  // the player's filters stay as they were on the disk
+            CHECK(clickLine("progress.stunts"));
+            CHECK(shownOnly("progress.stunts"));
+            CHECK(clickLine("progress.animals"));  // nothing on the map: the line before stays
+            CHECK(shownOnly("progress.stunts"));
+            CHECK(clickLine("progress.stunts"));
+            CHECK(st.progressFocus < 0 && lmap::shownInAll(st) == mine && !st.hidingCollected());
+            CHECK(clickLine("progress.hoops"));
+            CHECK(click(lmap::BTN_TAB_FILTERS) && st.progressFocus < 0 && lmap::shownInAll(st) == mine);
+            CHECK(click(lmap::BTN_TAB_PROGRESS));
+            CHECK(clickLine("progress.hoops"));
+            lmap::startSetup(st, false);
+            CHECK(st.progressFocus < 0 && lmap::shownInAll(st) == mine);
+            lmap::finishSetup(st);
+            st.cfg.source = lmap::MapSource::Gamersky;
+            CHECK(!st.startProgressFocus(line("progress.hoops")) && lmap::shownInAll(st) == mine);
+            st.cfg.source = lmap::MapSource::MapGenie;
+            st.cfg.hideCollected = hide;
+
+            st.activeTab = lmap::MenuTab::Progress;
+            for (const char* lang : {"en", "fr", "ru"}) {
+                st.setLanguage(lang);
+                st.toastTimer = 0.0;
+                st.gameProgress.total = -1.0f;
+                st.listScroll = 0.0f;
+                draw();
+                st.gameProgress.total = 40.717f;
+                draw();
+                saveShot(d2dCtx.Get(), rt.Get(), std::string("onglet-") + lang + "-1");
+                st.listScroll = 1e6f;
+                draw();
+                saveShot(d2dCtx.Get(), rt.Get(), std::string("onglet-") + lang + "-2");
+            }
+            st.setLanguage("fr");
+
+            // The 100% filter: the categories of the unfinished lines, saved as any other filter
+            {
+                auto cat = [&](int cid) -> const lmap::Category& {
+                    return st.data.mapgenie.categories[st.data.mapgenie.catIdToIndex.at(cid)];
+                };
+                CHECK(click(lmap::BTN_TAB_FILTERS) && !st.progressFilterShown());
+                CHECK(click(lmap::BTN_PRESET_PROGRESS) && st.progressFilterShown());
+                CHECK(cat(29182).enabled && cat(29019).enabled && cat(29167).enabled);
+                CHECK(!cat(29149).enabled);                       // Kenton: 5 of 5 in this game
+                CHECK(!cat(29036).enabled && !cat(29021).enabled);  // bus stops, ATMs: not in the checklist
+                CHECK(fileText() != written);
+                for (const char* lang : {"en", "ru", "fr"}) {
+                    st.setLanguage(lang);
+                    st.toastTimer = 0.0;
+                    draw();
+                    saveShot(d2dCtx.Get(), rt.Get(), std::string("filtre-100-") + lang);
+                }
+                const auto kept = st.gameProgress;
+                st.gameProgress = {};  // nothing known yet: every line of the checklist
+                CHECK(click(lmap::BTN_PRESET_PROGRESS) && cat(29149).enabled);
+                st.gameProgress = kept;
+                const auto shown = lmap::shownInAll(st);
+                st.cfg.source = lmap::MapSource::Gamersky;
+                CHECK(click(lmap::BTN_PRESET_PROGRESS) && lmap::shownInAll(st) == shown && !st.progressFilterShown());
+                st.cfg.source = lmap::MapSource::MapGenie;
+                CHECK(click(lmap::BTN_TAB_PROGRESS));
+            }
+            CHECK(clickLine("progress.flamingos"));
+            saveShot(d2dCtx.Get(), rt.Get(), "onglet-fr-choisi");
+            CHECK(clickLine("progress.flamingos"));
+            st.toastTimer = 0.0;
+            st.gameProgress = {};
+            std::printf("[PASS] 100%% tab: figures, one line shown alone, the player's filters back untouched\n");
+        }
+
         st.setLanguage("fr");
         st.activeTab = lmap::MenuTab::Settings;
         draw();
@@ -2000,6 +2264,9 @@ int main(int argc, char** argv) {
             {"icon size", [&] { st.cfg.iconScale = 1.5f; }},
             {"player", [&] { tel.wx += 1.0; }},
             {"fade", [&] { tel.screenFadedOut = !tel.screenFadedOut; }},
+            {"interior", [&] { st.nativeMap.inInterior = !st.nativeMap.inInterior; }},
+            {"centre", [&] { st.nativeMap.camCenterX += 1.0f; }},
+            {"zoom", [&] { st.nativeMap.camZoom += 0.1f; }},
         };
         for (const auto& [what, change] : changes) {
             change();
@@ -2007,7 +2274,9 @@ int main(int argc, char** argv) {
             if (!first || second) std::fprintf(stderr, "redraw: %s\n", what);
             CHECK(first && !second);
         }
-        now += lmap::RedrawGate::kRefreshSec;  // the safety net
+        now += 0.9 * lmap::RedrawGate::kSafetySec;  // still the same picture: nothing drawn
+        CHECK(!ask() && !ask());
+        now += 0.2 * lmap::RedrawGate::kSafetySec;  // the safety net
         CHECK(ask() && !ask());
         CHECK(gate.needed(now, st, tel, 1280, 720));
         ask();

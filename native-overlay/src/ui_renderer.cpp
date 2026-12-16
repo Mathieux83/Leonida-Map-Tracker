@@ -9,6 +9,25 @@ namespace lmap {
 namespace {
 constexpr float kRowH = 31.0f;
 
+bool decimalComma(const OverlayAppState& st) {
+    const std::wstring code = st.texts.locale().substr(0, 2);
+    return !code.empty() && code != L"en" && code != L"zh";
+}
+
+// "40,7 %" or "40.7%"; "?" when unknown. Never rounded up to 100 before it is.
+std::wstring percentText(const OverlayAppState& st, float share, int decimals) {
+    if (share < 0.0f) return L"?";
+    const double scale = decimals > 0 ? 10.0 : 1.0;
+    double v = std::round(share * scale) / scale;
+    if (v >= 100.0 && share < 99.999f) v = std::floor(share * scale) / scale;
+    wchar_t buf[32];
+    std::swprintf(buf, 32, L"%.*f", decimals, v);
+    std::wstring s = buf;
+    if (!decimalComma(st)) return s + L"%";
+    for (wchar_t& c : s) if (c == L'.') c = L',';
+    return s + L"\x00A0%";
+}
+
 bool ptIn(const D2D1_RECT_F& r, float x, float y) {
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 }
@@ -79,10 +98,12 @@ bool UiRenderer::init(ID2D1Factory1* d2dFactory, ID2D1DeviceContext* dc) {
     mkFont(14.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, m_fontSetupButton);
 
     dc->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &m_brush);
+    m_pinSprites.init(dc);  // optional: without it, pins keep the direct drawing
     return (m_brush != nullptr);
 }
 
 void UiRenderer::shutdown() {
+    m_pinSprites.shutdown();
     m_brush.Reset();
     m_fontTitle.Reset();
     m_fontBody.Reset();
@@ -159,13 +180,15 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
     }
 
     dc->EndDraw();
+    // Sprites first needed by this frame are built now, outside BeginDraw;
+    // that frame drew those pins directly, the next ones use the sprites.
+    m_pinSprites.buildPending();
 }
 
 void UiRenderer::renderMarkerIcon(ID2D1DeviceContext* dc, IconAtlasManager& icons, MapSource src,
                                   const Category* cat, float x, float y, float radius,
                                   bool collected, bool highlighted, float alpha) {
     float effAlpha = (collected ? 0.40f : 1.0f) * alpha;
-    uint32_t col = cat ? cat->rgb : 0x38E8FF;
 
     if (highlighted) {
         m_brush->SetColor(rgba(0xFF4DA6, 0.34f * alpha));
@@ -175,36 +198,14 @@ void UiRenderer::renderMarkerIcon(ID2D1DeviceContext* dc, IconAtlasManager& icon
     }
 
     ID2D1Bitmap* atlas = (src == MapSource::MapGenie) ? icons.mapgenieAtlas() : icons.gamerskyAtlas();
-    if (atlas && cat && cat->iconRect.valid()) {
-        m_brush->SetColor(rgba(0x0A0E17, 0.84f * effAlpha));
-        dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), radius + 1.6f, radius + 1.6f), m_brush.Get());
-        m_brush->SetColor(rgba(col, 0.90f * effAlpha));
-        dc->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), radius + 1.6f, radius + 1.6f), m_brush.Get(), 1.3f);
-
-        D2D1_RECT_F srcR = D2D1::RectF(
-            static_cast<float>(cat->iconRect.x),
-            static_cast<float>(cat->iconRect.y),
-            static_cast<float>(cat->iconRect.x + cat->iconRect.w),
-            static_cast<float>(cat->iconRect.y + cat->iconRect.h)
-        );
-        float iconR = radius * 0.90f;
-        D2D1_RECT_F dstR = D2D1::RectF(x - iconR, y - iconR, x + iconR, y + iconR);
-        dc->DrawBitmap(atlas, dstR, effAlpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, srcR);
-    } else {
-        m_brush->SetColor(rgba(0x0A0E17, 0.88f * effAlpha));
-        dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), radius + 1.6f, radius + 1.6f), m_brush.Get());
-        m_brush->SetColor(rgba(col, effAlpha));
-        dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), radius * 0.78f, radius * 0.78f), m_brush.Get());
-    }
+    const bool atlasCase = atlas && cat && cat->iconRect.valid();
+    PinSprites::drawBody(dc, m_brush.Get(), atlas, cat, x, y, radius,
+                         atlasCase ? 0.84f * effAlpha : 0.88f * effAlpha,
+                         atlasCase ? 0.90f * effAlpha : effAlpha,
+                         effAlpha);
 
     if (collected) {
-        float bx = x + radius * 0.72f;
-        float by = y - radius * 0.72f;
-        m_brush->SetColor(rgba(0x28D17C, 0.96f * alpha));
-        dc->FillEllipse(D2D1::Ellipse(D2D1::Point2F(bx, by), 4.4f, 4.4f), m_brush.Get());
-        m_brush->SetColor(rgba(0xFFFFFF, 0.96f * alpha));
-        dc->DrawLine(D2D1::Point2F(bx - 2.0f, by), D2D1::Point2F(bx - 0.3f, by + 1.7f), m_brush.Get(), 1.4f);
-        dc->DrawLine(D2D1::Point2F(bx - 0.3f, by + 1.7f), D2D1::Point2F(bx + 2.3f, by - 1.7f), m_brush.Get(), 1.4f);
+        PinSprites::drawBadge(dc, m_brush.Get(), x, y, radius, 0.96f * alpha);
     }
 }
 
@@ -255,7 +256,7 @@ void UiRenderer::renderNativeMapPins(ID2D1DeviceContext* dc, OverlayAppState& st
             const auto& m = ds.markers[i];
             if (m.catIndex >= 0 && !ds.categories[m.catIndex].enabled) continue;
             bool coll = m.collectedCached;
-            if (st.cfg.hideCollected && coll) continue;
+            if (st.hidingCollected() && coll) continue;
 
             double wx = 0, wy = 0;
             st.markerWorldPos(m, wx, wy);
@@ -268,7 +269,12 @@ void UiRenderer::renderNativeMapPins(ID2D1DeviceContext* dc, OverlayAppState& st
 
             if (ref == st.hoveredMarker || ref == st.pinnedMarker) continue;  // draw highlighted on top later
             const Category* cat = (m.catIndex >= 0) ? &ds.categories[m.catIndex] : nullptr;
-            renderMarkerIcon(dc, icons, ds.source, cat, sx, sy, baseR, coll, false, alpha);
+            // One DrawBitmap per pin once its sprite exists (point 2 of #3);
+            // the frame that first needs a sprite draws the pin directly.
+            ID2D1Bitmap* atlas = (ds.source == MapSource::MapGenie) ? icons.mapgenieAtlas() : icons.gamerskyAtlas();
+            if (!m_pinSprites.draw(dc, atlas, cat, sx, sy, baseR, coll, alpha)) {
+                renderMarkerIcon(dc, icons, ds.source, cat, sx, sy, baseR, coll, false, alpha);
+            }
         }
     };
 
@@ -608,15 +614,16 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
                  D2D1::RectF(x0, y, x1, y + 18.0f), m_brush.Get());
     y += 24.0f;
 
-    // 3 Menu Tabs: Filters | Search | Settings
-    float tabW = (x1 - x0 - 10.0f) / 3.0f;
+    // Menu tabs: Filters | Search | 100% | Settings
+    float tabW = (x1 - x0 - 15.0f) / 4.0f;
     auto tabBtn = [&](int idx, int id, const std::wstring& lbl, MenuTab tab) {
         D2D1_RECT_F r = D2D1::RectF(x0 + idx * (tabW + 5.0f), y, x0 + idx * (tabW + 5.0f) + tabW, y + 28.0f);
         drawPillButton(dc, st, id, r, lbl, st.activeTab == tab, ptIn(r, st.mouseX, st.mouseY), 0xFF4DA6);
     };
     tabBtn(0, BTN_TAB_FILTERS,  tr(st, "ui.filters"), MenuTab::Filters);
     tabBtn(1, BTN_TAB_SEARCH,   tr(st, "ui.search"), MenuTab::Search);
-    tabBtn(2, BTN_TAB_SETTINGS, tr(st, "ui.settings"), MenuTab::Settings);
+    tabBtn(2, BTN_TAB_PROGRESS, tr(st, "ui.progress"), MenuTab::Progress);
+    tabBtn(3, BTN_TAB_SETTINGS, tr(st, "ui.settings"), MenuTab::Settings);
     y += 36.0f;
 
     // Tab-specific top controls
@@ -633,15 +640,16 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
         y += 32.0f;
 
         // Preset buttons row
-        float pw = (x1 - x0 - 12.0f) / 4.0f;
+        float pw = (x1 - x0 - 16.0f) / 5.0f;
         auto pbtn = [&](int idx, int id, const std::wstring& lbl, bool act, uint32_t acc) {
             D2D1_RECT_F r = D2D1::RectF(x0 + idx * (pw + 4.0f), y, x0 + idx * (pw + 4.0f) + pw, y + 25.0f);
             drawPillButton(dc, st, id, r, lbl, act, ptIn(r, st.mouseX, st.mouseY), acc);
         };
         pbtn(0, BTN_PRESET_CORE,    tr(st, "ui.core"), false, 0xFF4DA6);
-        pbtn(1, BTN_PRESET_ALL,     tr(st, "ui.all"),     false, 0x38D9A9);
-        pbtn(2, BTN_PRESET_NONE,    tr(st, "ui.none"),     false, 0xFF6B6B);
-        pbtn(3, BTN_HIDE_COLLECTED, tr(st, "ui.unseen"), st.cfg.hideCollected, 0xFFAA3B);
+        pbtn(1, BTN_PRESET_PROGRESS, tr(st, "ui.progress"), st.progressFilterShown(), 0x38D9A9);
+        pbtn(2, BTN_PRESET_ALL,     tr(st, "ui.all"),     false, 0x38D9A9);
+        pbtn(3, BTN_PRESET_NONE,    tr(st, "ui.none"),     false, 0xFF6B6B);
+        pbtn(4, BTN_HIDE_COLLECTED, tr(st, "ui.unseen"), st.cfg.hideCollected, 0xFFAA3B);
         y += 29.0f;
         y = renderUserPresets(dc, st, x0, x1, y) + 3.0f;
     } else if (st.activeTab == MenuTab::Search) {
@@ -676,6 +684,32 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
                            ptIn(r, st.mouseX, st.mouseY), 0x38E8FF);
         }
         y += 30.0f;
+    } else if (st.activeTab == MenuTab::Progress) {
+        // The game's own figure, then how to read the lines
+        const float total = st.gameProgress.total;
+        const std::wstring big = percentText(st, total, 1);
+        m_brush->SetColor(rgba(0x38D9A9, 1.0f));
+        dc->DrawText(big.c_str(), static_cast<UINT32>(big.size()), m_fontTitle.Get(),
+                     D2D1::RectF(x0, y, x0 + 78.0f, y + 24.0f), m_brush.Get());
+        const std::wstring about = tr(st, st.gameProgress.known() ? "progress.from_game" : "progress.unknown");
+        m_brush->SetColor(rgba(0xC8D6EA, 0.95f));
+        dc->DrawText(about.c_str(), static_cast<UINT32>(about.size()), m_fontSmall.Get(),
+                     D2D1::RectF(x0 + 80.0f, y, x1, y + 24.0f), m_brush.Get());
+        y += 27.0f;
+        const D2D1_RECT_F bar = D2D1::RectF(x0, y, x1, y + 6.0f);
+        m_brush->SetColor(rgba(0x1B2336, 1.0f));
+        dc->FillRoundedRectangle(D2D1::RoundedRect(bar, 3.0f, 3.0f), m_brush.Get());
+        if (total > 0.0f) {
+            m_brush->SetColor(rgba(0x38D9A9, 1.0f));
+            dc->FillRoundedRectangle(D2D1::RoundedRect(
+                D2D1::RectF(x0, y, x0 + std::max(6.0f, (x1 - x0) * total / 100.0f), y + 6.0f), 3.0f, 3.0f), m_brush.Get());
+        }
+        y += 11.0f;
+        const std::wstring legend = tr(st, st.progressFocus >= 0 ? "progress.legend_focus" : "progress.legend");
+        m_brush->SetColor(st.progressFocus >= 0 ? rgba(0xFFAA3B, 1.0f) : rgba(0x9BB0CE, 0.95f));
+        dc->DrawText(legend.c_str(), static_cast<UINT32>(legend.size()), m_fontSmall.Get(),
+                     D2D1::RectF(x0, y, x1, y + 18.0f), m_brush.Get());
+        y += 23.0f;
     }
 
     // Bottom footer hints inside menu panel
@@ -708,7 +742,8 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
         if (hovered) {
             m_brush->SetColor(rgba(0x1C2840, 0.94f));
             dc->FillRoundedRectangle(D2D1::RoundedRect(rr, 5.0f, 5.0f), m_brush.Get());
-        } else if (row.kind == MenuListRow::Kind::Group || row.kind == MenuListRow::Kind::SettingItem) {
+        } else if (row.kind == MenuListRow::Kind::Group || row.kind == MenuListRow::Kind::SettingItem ||
+                   row.kind == MenuListRow::Kind::ProgressGroup) {
             m_brush->SetColor(rgba(0x131B2C, 0.85f));
             dc->FillRoundedRectangle(D2D1::RoundedRect(rr, 5.0f, 5.0f), m_brush.Get());
         }
@@ -782,6 +817,64 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
                     dc->DrawText(dstr.c_str(), static_cast<UINT32>(dstr.size()), m_fontSmallCenter.Get(),
                                  D2D1::RectF(rr.right - 58.0f, rr.top, rr.right - 4.0f, rr.bottom), m_brush.Get());
                 }
+            }
+        } else if (row.kind == MenuListRow::Kind::ProgressGroup) {
+            const char* keys[] = {"progress.group.0", "progress.group.1", "progress.group.2"};
+            const uint32_t colors[] = {0xFF4DA6, 0x38E8FF, 0xFFAA3B};
+            m_brush->SetColor(rgba(colors[row.progressIdx], 0.95f));
+            dc->FillRectangle(D2D1::RectF(rr.left + 3.0f, rr.top + 5.0f, rr.left + 6.0f, rr.bottom - 5.0f), m_brush.Get());
+            const std::wstring name = tr(st, keys[row.progressIdx]);
+            m_brush->SetColor(rgba(0xEDF5FF, 1.0f));
+            dc->DrawText(name.c_str(), static_cast<UINT32>(name.size()), m_fontBody.Get(),
+                         D2D1::RectF(rr.left + 12.0f, rr.top, rr.right - 68.0f, rr.bottom), m_brush.Get());
+            const std::wstring share = percentText(st, groupShare(st.gameProgress, row.progressIdx), 0);
+            m_brush->SetColor(rgba(0xC8D6EA, 1.0f));
+            dc->DrawText(share.c_str(), static_cast<UINT32>(share.size()), m_fontSmallCenter.Get(),
+                         D2D1::RectF(rr.right - 62.0f, rr.top, rr.right - 4.0f, rr.bottom), m_brush.Get());
+        } else if (row.kind == MenuListRow::Kind::ProgressItem) {
+            const auto& line = progressLines()[row.progressIdx];
+            const float share = st.gameProgress.share[row.progressIdx];
+            const int count = progressCount(line, share);
+            const bool done = share >= 99.999f;
+            const bool focused = st.progressFocus == row.progressIdx;
+            if (focused) {
+                m_brush->SetColor(rgba(0xFFAA3B, 0.20f));
+                dc->FillRoundedRectangle(D2D1::RoundedRect(rr, 5.0f, 5.0f), m_brush.Get());
+                m_brush->SetColor(rgba(0xFFAA3B, 0.95f));
+                dc->DrawRoundedRectangle(D2D1::RoundedRect(rr, 5.0f, 5.0f), m_brush.Get(), 1.2f);
+            }
+            const bool dollars = line.unit == ProgressUnit::Dollars;
+            const float valueW = dollars ? 124.0f : 66.0f;
+            const std::wstring name = tr(st, line.textKey);
+            m_brush->SetColor(done ? rgba(0x38D9A9, 1.0f) : rgba(0xE8F1FF, 1.0f));
+            dc->DrawText(name.c_str(), static_cast<UINT32>(name.size()), m_fontSmall.Get(),
+                         D2D1::RectF(rr.left + 12.0f, rr.top, rr.right - valueW - (line.comparable ? 42.0f : 2.0f), rr.bottom - 3.0f), m_brush.Get());
+
+            const auto ours = st.progressMarkers(line);
+            if (ours.total > 0 && st.cfg.source != MapSource::Gamersky) {  // a click shows its markers
+                m_brush->SetColor(focused ? rgba(0xFFAA3B, 1.0f) : rgba(0x38E8FF, 0.9f));
+                dc->DrawText(L"›", 1, m_fontBody.Get(), D2D1::RectF(rr.left + 3.0f, rr.top, rr.left + 12.0f, rr.bottom - 5.0f), m_brush.Get());
+            }
+            if (line.comparable && ours.total > 0) {  // ticked on the map; orange when the game has more
+                const std::wstring ticked = L"✓" + std::to_wstring(ours.collected);
+                m_brush->SetColor(count > ours.collected ? rgba(0xFFAA3B, 1.0f) : rgba(0x7C8CA8, 0.95f));
+                dc->DrawText(ticked.c_str(), static_cast<UINT32>(ticked.size()), m_fontSmallCenter.Get(),
+                             D2D1::RectF(rr.right - valueW - 40.0f, rr.top, rr.right - valueW, rr.bottom - 3.0f), m_brush.Get());
+            }
+            std::wstring value = L"?";
+            const bool comma = !decimalComma(st);
+            if (line.unit == ProgressUnit::Percent) value = percentText(st, share, 0);
+            else if (count >= 0) value = groupedNumber(count, comma) + L"/" + groupedNumber(line.goal, comma) + (dollars ? L" $" : L"");
+            m_brush->SetColor(done ? rgba(0x38D9A9, 1.0f) : rgba(0xC8D6EA, 1.0f));
+            dc->DrawText(value.c_str(), static_cast<UINT32>(value.size()), m_fontSmallCenter.Get(),
+                         D2D1::RectF(rr.right - valueW, rr.top, rr.right - 2.0f, rr.bottom - 3.0f), m_brush.Get());
+
+            const float barL = rr.left + 12.0f, barR = rr.right - 8.0f;
+            m_brush->SetColor(rgba(0x24314A, 1.0f));
+            dc->FillRectangle(D2D1::RectF(barL, rr.bottom - 4.0f, barR, rr.bottom - 2.0f), m_brush.Get());
+            if (share > 0.0f) {
+                m_brush->SetColor(done ? rgba(0x38D9A9, 1.0f) : rgba(0x38E8FF, 0.85f));
+                dc->FillRectangle(D2D1::RectF(barL, rr.bottom - 4.0f, barL + (barR - barL) * share / 100.0f, rr.bottom - 2.0f), m_brush.Get());
             }
         } else if (row.kind == MenuListRow::Kind::SettingItem) {
             std::wstring name, val;
