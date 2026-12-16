@@ -205,6 +205,11 @@ public:
     double estGameFrameSec() const { return m_estGameFrameSec; }
     int frameSamples() const { return m_frameSamples; }
 
+    // Diagnostic counters (diag build)
+    long diagPushesNew = 0, diagGaps65 = 0;
+    double diagMaxGapMs = 0.0;
+    void resetDiag() { diagPushesNew = 0; diagGaps65 = 0; diagMaxGapMs = 0.0; }
+
 private:
     struct Entry {
         double timeSec = 0.0;
@@ -228,6 +233,11 @@ public:
 
     double gameFrameSec() const { return m_syncBuf.estGameFrameSec(); }
     int gameFrameSamples() const { return m_syncBuf.frameSamples(); }
+
+    // Diagnostic counters (diag build)
+    long diagPolls = 0, diagCaptureFail = 0, diagHoldOk = 0, diagHoldExpired = 0;
+    CameraSyncBuffer& syncBuf() { return m_syncBuf; }
+    void resetDiag() { diagPolls = 0; diagCaptureFail = 0; diagHoldOk = 0; diagHoldExpired = 0; m_syncBuf.resetDiag(); }
 
     // Research: copies the first `bytes` bytes of the map camera and map manager objects seen by the
     // last poll (read-only, fault-safe). False when the map is not open.

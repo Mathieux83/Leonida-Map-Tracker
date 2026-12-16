@@ -1,6 +1,7 @@
 #pragma once
 #include <d2d1_1.h>
 #include <wrl/client.h>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -138,17 +139,27 @@ public:
     }
 
     // Builds the queued sprites. Call outside the main context's BeginDraw.
+    // Budgeted: a zoom step can queue dozens of sprites at once, and building
+    // them all in one frame spikes the render (measured up to ~25 ms). Pins
+    // whose sprite is not built yet keep drawing directly meanwhile.
     void buildPending() {
         if (!ready()) {
             m_pending.clear();
             return;
         }
+        const auto t0 = std::chrono::steady_clock::now();
+        size_t done = 0;
         for (const Key& key : m_pending) {
             if (m_cache.find(key) == m_cache.end()) {
                 m_cache[key] = makeSprite(key);  // null on failure: no retry loop
             }
+            ++done;
+            if (done >= 6 &&
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > 1.5) {
+                break;
+            }
         }
-        m_pending.clear();
+        m_pending.erase(m_pending.begin(), m_pending.begin() + static_cast<std::ptrdiff_t>(done));
     }
 
     // The pin body, shared by the direct drawing and the sprites so the two

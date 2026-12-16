@@ -14,16 +14,54 @@ public:
     // pins stay gone until the next move: drawn again now and then, whatever happens
     static constexpr double kSafetySec = 5.0;
 
+    // Diagnostic counters (diag build): why redraws happen, per second.
+    struct Stats {
+        long calls = 0, skips = 0, liveFrames = 0, redraws = 0;
+        long diffCamera = 0, diffCenterZoom = 0, diffHovered = 0, diffPlayer = 0, diffSyncDelay = 0,
+             diffCollected = 0, diffInterior = 0, diffOther = 0, diffFirstValid = 0;
+        float maxCenterDrift = 0.0f, maxZoomDrift = 0.0f;  // raw drift while the camera matrix stands still
+    };
+    Stats stats;
+    void resetStats() { stats = Stats{}; }
+
     bool needed(double nowSec, const OverlayAppState& st, const PlayerTelemetry& tel, int viewW, int viewH) {
+        ++stats.calls;
         const bool live = !st.nativeMap.active || st.menuOpen || st.pinnedMarker.valid() || st.toastTimer > 0.0 ||
                           st.cfg.cursorProbe > 0;
+        if (live) ++stats.liveFrames;
         Picture now = live ? Picture{} : picture(st, tel, viewW, viewH);
+        if (!live && m_valid && now.camera.equals(m_last.camera)) {
+            const float d = std::max(std::fabs(now.camCenterX - m_last.camCenterX),
+                                     std::fabs(now.camCenterY - m_last.camCenterY));
+            if (d > stats.maxCenterDrift) stats.maxCenterDrift = d;
+            const float z = std::fabs(now.camZoom - m_last.camZoom);
+            if (z > stats.maxZoomDrift) stats.maxZoomDrift = z;
+        }
         // The picture below lists everything the still map draws (pins, banner,
         // tracker, detail card): while it is unchanged the screen already shows
         // it, so nothing is drawn or presented again. Hover is part of it, and
         // the input update runs before this call, so moving onto an icon still
         // redraws in the same iteration.
-        if (!live && m_valid && now == m_last && nowSec - m_drawnSec < kSafetySec) return false;
+        if (!live && m_valid && now == m_last && nowSec - m_drawnSec < kSafetySec) {
+            ++stats.skips;
+            return false;
+        }
+        ++stats.redraws;
+        if (!live) {
+            if (!m_valid) ++stats.diffFirstValid;
+            else if (!now.camera.equals(m_last.camera) || now.zPlane != m_last.zPlane || now.vpW != m_last.vpW ||
+                     now.vpH != m_last.vpH) ++stats.diffCamera;
+            else if (now.camCenterX != m_last.camCenterX || now.camCenterY != m_last.camCenterY ||
+                     now.camZoom != m_last.camZoom) ++stats.diffCenterZoom;
+            else if (now.inInterior != m_last.inInterior) ++stats.diffInterior;
+            else if (!(now.hovered == m_last.hovered) || now.detailScroll != m_last.detailScroll) ++stats.diffHovered;
+            else if (now.playerX != m_last.playerX || now.playerY != m_last.playerY || now.telValid != m_last.telValid ||
+                     now.fadedOut != m_last.fadedOut) ++stats.diffPlayer;
+            else if (now.syncDelay != m_last.syncDelay) ++stats.diffSyncDelay;
+            else if (now.collectedGamersky != m_last.collectedGamersky ||
+                     now.collectedMapGenie != m_last.collectedMapGenie) ++stats.diffCollected;
+            else ++stats.diffOther;  // safety redraw of an unchanged picture lands here
+        }
         m_valid = !live;  // after a live picture, the next still one is drawn at least once
         m_last = std::move(now);
         m_drawnSec = nowSec;

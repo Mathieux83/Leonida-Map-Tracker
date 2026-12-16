@@ -280,8 +280,11 @@ void CameraSyncBuffer::push(double timeSec, const NativeMapSnapshot& snap) {
     }
 
     // Matrix changed to a new game frame!
+    ++diagPushesNew;
     double gap = timeSec - last.timeSec;
+    if (gap * 1000.0 > diagMaxGapMs) diagMaxGapMs = gap * 1000.0;
     if (gap > 0.065) {
+        ++diagGaps65;
         // Camera was stationary before this motion started: insert an anchor right before motion
         // began so interpolation moves smoothly without crawling across the idle gap.
         // The last poll that saw the old matrix is only one poll interval (4 ms)
@@ -471,10 +474,16 @@ bool frameGenLoaded() {
 }
 
 bool NativeMapCamReader::pollSynced(double nowSec, int syncDelayMs, NativeMapSnapshot& out) {
+    ++diagPolls;
     NativeMapSnapshot fresh{};
     const bool captured = poll(fresh);
     if (!fresh.active) {
-        if (fresh.mapMgrOpen && m_syncBuf.holdLast(nowSec, syncDelayMs, out)) return true;
+        ++diagCaptureFail;
+        if (fresh.mapMgrOpen && m_syncBuf.holdLast(nowSec, syncDelayMs, out)) {
+            ++diagHoldOk;
+            return true;
+        }
+        ++diagHoldExpired;
         m_syncBuf.clear();
         out = fresh;
         return captured;
