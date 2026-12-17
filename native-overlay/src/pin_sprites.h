@@ -122,6 +122,7 @@ public:
     }
 
     void beginFrame() { m_waiting = false; }
+    std::size_t pendingCount() const { return m_pending.size(); }
     // The last frame was drawn without all its sprites: another one is due, even if nothing moves.
     bool waiting() const { return m_waiting; }
 

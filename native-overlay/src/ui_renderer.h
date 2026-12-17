@@ -18,6 +18,7 @@ public:
 
     // The last picture still has stand-ins for some pins: it must be drawn again even if nothing moves
     bool pictureUnfinished() const { return m_pinSprites.waiting(); }
+    std::size_t pendingSprites() const { return m_pinSprites.pendingCount(); }
 
 private:
     void renderNativeMapPins(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,

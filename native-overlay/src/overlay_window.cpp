@@ -749,9 +749,22 @@ void OverlayWindow::threadMain() {
             if (initGraphics(m_width, m_height)) vh::log("Overlay: graphics ready again");
             else if (m_state.menuOpen) setMenuMode(false);  // an invisible menu would keep the keyboard
         }
+
+        // --- diag 1.22 (temporary): per-second CSV of gate/render/present ---
+        static FILE* diagFile = nullptr;
+        static double diagNextSec = 0.0;
+        static long dPresents = 0, dSkips = 0, dUnfinished = 0;
+        static double dRenderSum = 0, dRenderMax = 0, dPresentSum = 0, dPresentMax = 0;
+        static std::size_t dPendingMax = 0;
+        if (!diagFile) {
+            diagFile = std::fopen((m_state.baseDir / "diag-122.csv").string().c_str(), "w");
+            if (diagFile) std::fprintf(diagFile, "epoch_s,presents,skips,unfinished_frames,pending_max,render_ms_avg,render_ms_max,present_ms_avg,present_ms_max\n");
+        }
         const bool ready = m_visible && m_d2dCtx && m_swapChain;
+        const bool unfinished = ready && m_ui.pictureUnfinished();
+        if (unfinished) { ++dUnfinished; dPendingMax = (std::max)(dPendingMax, m_ui.pendingSprites()); }
         if (ready && !m_redraw.needed(nowSec, m_state, tel, m_width, m_height) && !m_ui.pictureUnfinished()) {
-            ++leftAsIs;
+            ++leftAsIs; ++dSkips;
             LARGE_INTEGER due{};
             due.QuadPart = -40000;  // 4 ms
             if (shortWait && SetWaitableTimer(shortWait, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(shortWait, 20);
@@ -760,8 +773,18 @@ void OverlayWindow::threadMain() {
             if (m_state.nativeMap.active) ++drawn;
             float viewW = static_cast<float>(m_width) * (96.0f / m_dpi);
             float viewH = static_cast<float>(m_height) * (96.0f / m_dpi);
+            const auto diagT0 = std::chrono::steady_clock::now();
             m_ui.render(m_d2dCtx.Get(), m_state, m_icons, tel, viewW, viewH);
+            const auto diagT1 = std::chrono::steady_clock::now();
             HRESULT hr = m_swapChain->Present(1, 0);
+            const auto diagT2 = std::chrono::steady_clock::now();
+            {
+                const double rMs = std::chrono::duration<double, std::milli>(diagT1 - diagT0).count();
+                const double pMs = std::chrono::duration<double, std::milli>(diagT2 - diagT1).count();
+                ++dPresents; dRenderSum += rMs; dPresentSum += pMs;
+                if (rMs > dRenderMax) dRenderMax = rMs;
+                if (pMs > dPresentMax) dPresentMax = pMs;
+            }
             if (SUCCEEDED(hr)) {
                 m_latencyTokenConsumed = false;
             } else {
@@ -770,6 +793,15 @@ void OverlayWindow::threadMain() {
             }
         } else {
             Sleep(16);
+        }
+        if (diagFile && nowSec >= diagNextSec) {
+            diagNextSec = nowSec + 1.0;
+            std::fprintf(diagFile, "%.0f,%ld,%ld,%ld,%zu,%.2f,%.2f,%.2f,%.2f\n",
+                nowSec, dPresents, dSkips, dUnfinished, dPendingMax,
+                dPresents ? dRenderSum / dPresents : 0.0, dRenderMax,
+                dPresents ? dPresentSum / dPresents : 0.0, dPresentMax);
+            std::fflush(diagFile);
+            dPresents = dSkips = dUnfinished = 0; dRenderSum = dRenderMax = dPresentSum = dPresentMax = 0; dPendingMax = 0;
         }
     }
 
