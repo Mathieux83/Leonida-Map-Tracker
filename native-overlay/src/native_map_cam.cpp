@@ -261,6 +261,14 @@ bool CameraSyncBuffer::holdLast(double nowSec, int delayMs, NativeMapSnapshot& o
 }
 
 void CameraSyncBuffer::push(double timeSec, const NativeMapSnapshot& snap) {
+    if (!m_samples.empty()) {
+        const double gapMs = (timeSec - m_samples.back().timeSec) * 1000.0;
+        if (gapMs > 1.0) {  // a genuinely new matrix (dedup handled below still counts arrivals)
+            ++diagPushesNew;
+            if (gapMs > 65.0) ++diagGaps65;
+            if (gapMs > diagMaxGapMs) diagMaxGapMs = gapMs;
+        }
+    }
     if (!snap.active) {
         clear();
         return;

@@ -208,6 +208,10 @@ public:
     // Game frame time while the map moves, and how many frames it rests on since the map was opened
     double estGameFrameSec() const { return m_estGameFrameSec; }
     int frameSamples() const { return m_frameSamples; }
+    // diag v4: matrix arrival timing (game frame cadence seen from the overlay)
+    long diagPushesNew = 0, diagGaps65 = 0;
+    double diagMaxGapMs = 0.0;
+    void resetDiag() { diagPushesNew = diagGaps65 = 0; diagMaxGapMs = 0.0; }
 
 private:
     struct Entry {
@@ -231,6 +235,7 @@ public:
     bool pollSynced(double nowSec, int syncDelayMs, NativeMapSnapshot& out);
 
     double gameFrameSec() const { return m_syncBuf.estGameFrameSec(); }
+    CameraSyncBuffer& syncBuf() { return m_syncBuf; }
     int gameFrameSamples() const { return m_syncBuf.frameSamples(); }
 
     // Research: copies the first `bytes` bytes of the map camera and map manager objects seen by the

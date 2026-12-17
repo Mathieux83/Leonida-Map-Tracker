@@ -468,12 +468,26 @@ void OverlayWindow::threadMain() {
         static std::size_t dPendingMax = 0;
         static long dIters = 0;
         static double dPollMax = 0, dPollSum = 0, dMinimapMax = 0, dIterMax = 0;
+        static double dWaitMax = 0, dFrameGenMax = 0, dBridgeMax = 0, dSyncWinMax = 0, dInputMax = 0, dPreGateMax = 0, dLoopGapMax = 0;
+        static std::chrono::steady_clock::time_point diagPrevLoop{};
+        static bool diagPrevLoopSet = false;
+        auto diagMs = [](std::chrono::steady_clock::time_point t0) {
+            return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        };
     while (!stopping()) {
+        const auto diagLoop0 = std::chrono::steady_clock::now();
+        if (diagPrevLoopSet) {
+            const double gapMs = std::chrono::duration<double, std::milli>(diagLoop0 - diagPrevLoop).count();
+            if (gapMs > dLoopGapMax) dLoopGapMax = gapMs;
+        }
+        diagPrevLoop = diagLoop0; diagPrevLoopSet = true;
         // Wait for previous flip scanout BEFORE sampling camera so our matrix timestamp has minimal jitter
         if (m_visible && m_frameLatencyWaitable && !m_latencyTokenConsumed) {
+            const auto diagWait0 = std::chrono::steady_clock::now();
             if (WaitForSingleObjectEx(m_frameLatencyWaitable, 50, TRUE) == WAIT_OBJECT_0) {
                 m_latencyTokenConsumed = true;
             }
+            { const double ms = diagMs(diagWait0); if (ms > dWaitMax) dWaitMax = ms; }
         }
 
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -495,7 +509,9 @@ void OverlayWindow::threadMain() {
         // Read the live native world map camera with tear-free check + latency compensation
         if (m_state.cfg.autoSync) {
             if (nowSec >= frameGenCheckSec) {
+                const auto diagFg0 = std::chrono::steady_clock::now();
                 frameGen = frameGenLoaded();
+                { const double ms = diagMs(diagFg0); if (ms > dFrameGenMax) dFrameGenMax = ms; }
                 frameGenCheckSec = nowSec + 2.0;
             }
             if (autoSync.update(nowSec, m_mapCam.gameFrameSec(), m_mapCam.gameFrameSamples(), frameGen)) {
@@ -510,6 +526,7 @@ void OverlayWindow::threadMain() {
             const double pMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - p0).count();
             dPollSum += pMs; if (pMs > dPollMax) dPollMax = pMs;
         }
+        const auto diagBridge0 = std::chrono::steady_clock::now();
         if (m_bridge) {
             m_bridge->nativeMapOpen.store(m_state.nativeMap.active, std::memory_order_relaxed);
         }
@@ -581,6 +598,7 @@ void OverlayWindow::threadMain() {
             }
         }
 
+        { const double ms = diagMs(diagBridge0); if (ms > dBridgeMax) dBridgeMax = ms; }
         if (const int count = collectNotice.takeMessage(overlayOpen())) {
             wchar_t toast[128];
             std::swprintf(toast, 128, m_state.texts.text("sync.toast"), count);
@@ -653,7 +671,7 @@ void OverlayWindow::threadMain() {
         if (wasOverlayOpen && !overlayOpen()) m_state.toastTimer = 0.0;
         wasOverlayOpen = overlayOpen();
 
-        syncToGameWindow();
+        { const auto diagSw0 = std::chrono::steady_clock::now(); syncToGameWindow(); const double ms = diagMs(diagSw0); if (ms > dSyncWinMax) dSyncWinMax = ms; }
 
         const float cameraViewportW = m_state.nativeMap.vpW;
         const float cameraViewportH = m_state.nativeMap.vpH;
@@ -747,9 +765,14 @@ void OverlayWindow::threadMain() {
                 minimapPublished = false;
             }
         }
-        if (m_bridge) {
-            m_bridge->typingText.store(m_state.menuOpen && m_state.typingText(), std::memory_order_release);
-            m_input.updateFrame(m_state, *m_bridge, tel, m_gameHwnd, m_dpi, dt);
+        { const double ms = diagMs(diagMm0); if (ms > dMinimapMax) dMinimapMax = ms; }
+        {
+            const auto diagIn0 = std::chrono::steady_clock::now();
+            if (m_bridge) {
+                m_bridge->typingText.store(m_state.menuOpen && m_state.typingText(), std::memory_order_release);
+                m_input.updateFrame(m_state, *m_bridge, tel, m_gameHwnd, m_dpi, dt);
+            }
+            const double ms = diagMs(diagIn0); if (ms > dInputMax) dInputMax = ms;
         }
 
         if (!m_visible) m_redraw.reset();
@@ -763,11 +786,12 @@ void OverlayWindow::threadMain() {
             else if (m_state.menuOpen) setMenuMode(false);  // an invisible menu would keep the keyboard
         }
 
-        // --- diag 1.22 (temporary): per-second CSV of gate/render/present ---
+        // --- diag 1.22 (temporary, v3): per-second CSV of gate/render/present + loop sections ---
         const auto diagIter0 = std::chrono::steady_clock::now();
+        { const double ms = std::chrono::duration<double, std::milli>(diagIter0 - diagLoop0).count(); if (ms > dPreGateMax) dPreGateMax = ms; }
         if (!diagFile) {
             diagFile = std::fopen((m_state.baseDir / "diag-122.csv").string().c_str(), "w");
-            if (diagFile) std::fprintf(diagFile, "epoch_s,presents,skips,unfinished_frames,pending_max,render_ms_avg,render_ms_max,present_ms_avg,present_ms_max,loop_iters,poll_ms_max,poll_ms_sum,minimap_ms_max,iter_ms_max\n");
+            if (diagFile) std::fprintf(diagFile, "epoch_s,presents,skips,unfinished_frames,pending_max,render_ms_avg,render_ms_max,present_ms_avg,present_ms_max,loop_iters,poll_ms_max,poll_ms_sum,minimap_ms_max,iter_ms_max,wait_ms_max,framegen_ms_max,bridge_ms_max,syncwin_ms_max,input_ms_max,pregate_ms_max,loop_gap_ms_max,pushes_new,gaps65,max_gap_ms,est_frame_ms\n");
         }
         const bool ready = m_visible && m_d2dCtx && m_swapChain;
         const bool unfinished = ready && m_ui.pictureUnfinished();
@@ -804,22 +828,24 @@ void OverlayWindow::threadMain() {
             Sleep(16);
         }
         {
-            const double mmMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - diagMm0).count();
-            if (mmMs > dMinimapMax) dMinimapMax = mmMs;
             ++dIters;
-            const double itMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - diagIter0).count();
+            const double itMs = diagMs(diagIter0);
             if (itMs > dIterMax) dIterMax = itMs;
         }
         if (diagFile && nowSec >= diagNextSec) {
             diagNextSec = nowSec + 1.0;
-            std::fprintf(diagFile, "%.0f,%ld,%ld,%ld,%zu,%.2f,%.2f,%.2f,%.2f,%ld,%.2f,%.2f,%.2f,%.2f\n",
+            std::fprintf(diagFile, "%.0f,%ld,%ld,%ld,%zu,%.2f,%.2f,%.2f,%.2f,%ld,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%ld,%ld,%.1f,%.1f\n",
                 nowSec, dPresents, dSkips, dUnfinished, dPendingMax,
                 dPresents ? dRenderSum / dPresents : 0.0, dRenderMax,
                 dPresents ? dPresentSum / dPresents : 0.0, dPresentMax,
-                dIters, dPollMax, dPollSum, dMinimapMax, dIterMax);
+                dIters, dPollMax, dPollSum, dMinimapMax, dIterMax,
+                dWaitMax, dFrameGenMax, dBridgeMax, dSyncWinMax, dInputMax, dPreGateMax, dLoopGapMax,
+                m_mapCam.syncBuf().diagPushesNew, m_mapCam.syncBuf().diagGaps65, m_mapCam.syncBuf().diagMaxGapMs, m_mapCam.gameFrameSec() * 1000.0);
             std::fflush(diagFile);
             dPresents = dSkips = dUnfinished = 0; dRenderSum = dRenderMax = dPresentSum = dPresentMax = 0; dPendingMax = 0;
             dIters = 0; dPollMax = dPollSum = dMinimapMax = dIterMax = 0;
+            m_mapCam.syncBuf().resetDiag();
+            dWaitMax = dFrameGenMax = dBridgeMax = dSyncWinMax = dInputMax = dPreGateMax = dLoopGapMax = 0;
         }
     }
 

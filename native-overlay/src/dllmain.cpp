@@ -531,19 +531,31 @@ void scriptMain() {
         }
     };
 
-    // --- diag script thread (temporary) ---
+    // --- diag script thread (temporary, v3: per-section maxima + tick gap = game frame time) ---
     static FILE* diagScript = nullptr;
     static double diagScriptNext = 0.0;
     static long dScanChunks = 0, dGaps = 0, dTicks = 0;
     static double dScanMax = 0, dScanSum = 0, dTickMax = 0;
+    static long dStatChunks = 0, dExtraChunks = 0, dProgressChunks = 0;
+    static double dStatMax = 0, dExtraMax = 0, dProgressMax = 0, dBlipsMax = 0, dTelMax = 0, dTickGapMax = 0;
+    static std::chrono::steady_clock::time_point diagPrevTick{};
+    static bool diagPrevTickSet = false;
+    auto diagSectionMs = [](std::chrono::steady_clock::time_point t0) {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    };
     if (!diagScript) {
         diagScript = std::fopen((dataDir / "diag-script.csv").string().c_str(), "w");
-        if (diagScript) std::fprintf(diagScript, "epoch_s,ticks,scan_chunks,scan_ms_sum,scan_ms_max,gaps,tick_ms_max\n");
+        if (diagScript) std::fprintf(diagScript, "epoch_s,ticks,scan_chunks,scan_ms_sum,scan_ms_max,gaps,tick_ms_max,tick_gap_ms_max,stat_chunks,stat_ms_max,extra_chunks,extra_ms_max,progress_chunks,progress_ms_max,blips_ms_max,tel_ms_max\n");
     }
 
     while (!g_bridge.shutdownRequested.load(std::memory_order_relaxed)) {
         ++ticks; ++dTicks;
         const auto diagTick0 = std::chrono::steady_clock::now();
+        if (diagPrevTickSet) {
+            const double gapMs = std::chrono::duration<double, std::milli>(diagTick0 - diagPrevTick).count();
+            if (gapMs > dTickGapMax) dTickGapMax = gapMs;
+        }
+        diagPrevTick = diagTick0; diagPrevTickSet = true;
 
         // 1. While Control Menu is open, block keyboard input to the game (controller untouched)
         if (g_bridge.menuOpen.load(std::memory_order_acquire)) {
@@ -566,6 +578,7 @@ void scriptMain() {
         if (teleport.watchUntilMs != 0) watchLanding(teleport);
 
         // 3. Read player telemetry
+        const auto diagTel0 = std::chrono::steady_clock::now();
         lmap::PlayerTelemetry tel{};
         tel.tickCount = ticks;
         tel.screenFadedOut = hasFade ? (isScreenFadedOut() != FALSE) : false;
@@ -603,6 +616,7 @@ void scriptMain() {
             recentPath.clear();
         };
         if (saveWatch.player(tel.valid) == lmap::SaveWatch::Sign::Gap) { ++dGaps; restartSync(true); }
+        { const double ms = diagSectionMs(diagTel0); if (ms > dTelMax) dTelMax = ms; }
 
         // 4. Ask the game which collectibles are found (once a save is running)
         pedValidTicks = tel.valid ? pedValidTicks + 1 : 0;
@@ -683,6 +697,7 @@ void scriptMain() {
         }
 
         // 4b. Gang locations cleared and weapon kits owned
+        const auto diagExtra0 = std::chrono::steady_clock::now();
         if ((!opHashes.empty() || !kitHashes.empty()) && scanBaselineDone && pedValidTicks > 120 &&
             ticks >= extraResumeTick && g_bridge.gameSyncEnabled.load(std::memory_order_relaxed)) {
             if (opCursor == 0 && kitCursor == 0) {
@@ -759,7 +774,9 @@ void scriptMain() {
                 opCursor = kitCursor = 0;
                 extraResumeTick = ticks + 300;
             }
+            ++dExtraChunks;
         }
+        { const double ms = diagSectionMs(diagExtra0); if (ms > dExtraMax) dExtraMax = ms; }
 
         // 4c. Stunts and meditation spots (game stats)
         if (tel.valid && ticks >= pathNextTick) {
@@ -767,6 +784,7 @@ void scriptMain() {
             recentPath.emplace_back(tel.wx, tel.wy);
             if (recentPath.size() > 120) recentPath.erase(recentPath.begin());
         }
+        const auto diagStat0 = std::chrono::steady_clock::now();
         if (!statItems.empty() && scanBaselineDone && pedValidTicks > 120 && ticks >= statResumeTick &&
             g_bridge.gameSyncEnabled.load(std::memory_order_relaxed)) {
             for (int n = 0; n < 24 && statCursor < statItems.size(); ++n, ++statCursor) {
@@ -821,7 +839,9 @@ void scriptMain() {
                 statBaselineDone = true;
                 statResumeTick = ticks + 90;  // a stunt must be seen while the player is still near
             }
+            ++dStatChunks;
         }
+        { const double ms = diagSectionMs(diagStat0); if (ms > dStatMax) dStatMax = ms; }
 
         // 5. Optional research probe (see probe_names.txt above)
         if (probeCursor < probeNames.size() && pedValidTicks > 240) {
@@ -858,6 +878,7 @@ void scriptMain() {
         }
 
         // 4d. The 100% checklist
+        const auto diagProgress0 = std::chrono::steady_clock::now();
         if (progressOk && pedValidTicks > 120 && ticks >= progressResumeTick) {
             const auto& lines = lmap::progressLines();
             for (int n = 0; n < 6 && progressCursor <= lines.size(); ++n, ++progressCursor) {
@@ -882,7 +903,9 @@ void scriptMain() {
                     vh::log("100%% checklist: %.2f%% done, %zu of %zu lines answered", progressRead.total, known, lines.size());
                 }
             }
+            ++dProgressChunks;
         }
+        { const double ms = diagSectionMs(diagProgress0); if (ms > dProgressMax) dProgressMax = ms; }
 
         // 5b. Research: statistics of data/stat_probe.txt
         if (statProbeCursor < statProbes.size() && scanBaselineDone && pedValidTicks > 240) {
@@ -1036,6 +1059,7 @@ void scriptMain() {
         }
 
         // 6b. Usual blips on the nearest uncollected markers
+        const auto diagBlips0 = std::chrono::steady_clock::now();
         if (hasBlips && !blipFailed && !catalogActive && pedValidTicks > 120 && !tel.screenFadedOut &&
             g_bridge.takeMinimapTargets(blipSeenVersion, blipTargets)) {
             const float z = static_cast<float>(tel.wz);
@@ -1097,14 +1121,19 @@ void scriptMain() {
         }
 
         {
+            { const double ms = diagSectionMs(diagBlips0); if (ms > dBlipsMax) dBlipsMax = ms; }
             const double tickMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - diagTick0).count();
             if (tickMs > dTickMax) dTickMax = tickMs;
             const double nowS = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
             if (diagScript && nowS >= diagScriptNext) {
                 diagScriptNext = nowS + 1.0;
-                std::fprintf(diagScript, "%.0f,%ld,%ld,%.2f,%.2f,%ld,%.2f\n", nowS, dTicks, dScanChunks, dScanSum, dScanMax, dGaps, dTickMax);
+                std::fprintf(diagScript, "%.0f,%ld,%ld,%.2f,%.2f,%ld,%.2f,%.2f,%ld,%.2f,%ld,%.2f,%ld,%.2f,%.2f,%.2f\n",
+                    nowS, dTicks, dScanChunks, dScanSum, dScanMax, dGaps, dTickMax, dTickGapMax,
+                    dStatChunks, dStatMax, dExtraChunks, dExtraMax, dProgressChunks, dProgressMax, dBlipsMax, dTelMax);
                 std::fflush(diagScript);
-                dTicks = dScanChunks = dGaps = 0; dScanSum = dScanMax = dTickMax = 0;
+                dTicks = dScanChunks = dGaps = 0; dScanSum = dScanMax = dTickMax = dTickGapMax = 0;
+                dStatChunks = dExtraChunks = dProgressChunks = 0;
+                dStatMax = dExtraMax = dProgressMax = dBlipsMax = dTelMax = 0;
             }
         }
         vh::wait(0);
