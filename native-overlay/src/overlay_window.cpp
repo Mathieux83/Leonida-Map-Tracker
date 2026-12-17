@@ -461,6 +461,13 @@ void OverlayWindow::threadMain() {
     double oldCopyNextSec = 0.0;
     if (m_bridge) m_state.unsupportedGame = unsupportedGameBuild(m_bridge->gameVersion);
 
+        static FILE* diagFile = nullptr;
+        static double diagNextSec = 0.0;
+        static long dPresents = 0, dSkips = 0, dUnfinished = 0;
+        static double dRenderSum = 0, dRenderMax = 0, dPresentSum = 0, dPresentMax = 0;
+        static std::size_t dPendingMax = 0;
+        static long dIters = 0;
+        static double dPollMax = 0, dPollSum = 0, dMinimapMax = 0, dIterMax = 0;
     while (!stopping()) {
         // Wait for previous flip scanout BEFORE sampling camera so our matrix timestamp has minimal jitter
         if (m_visible && m_frameLatencyWaitable && !m_latencyTokenConsumed) {
@@ -757,13 +764,6 @@ void OverlayWindow::threadMain() {
         }
 
         // --- diag 1.22 (temporary): per-second CSV of gate/render/present ---
-        static FILE* diagFile = nullptr;
-        static double diagNextSec = 0.0;
-        static long dPresents = 0, dSkips = 0, dUnfinished = 0;
-        static double dRenderSum = 0, dRenderMax = 0, dPresentSum = 0, dPresentMax = 0;
-        static std::size_t dPendingMax = 0;
-        static long dIters = 0;
-        static double dPollMax = 0, dPollSum = 0, dMinimapMax = 0, dIterMax = 0;
         const auto diagIter0 = std::chrono::steady_clock::now();
         if (!diagFile) {
             diagFile = std::fopen((m_state.baseDir / "diag-122.csv").string().c_str(), "w");
