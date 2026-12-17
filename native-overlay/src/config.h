@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include "coords.h"
 
 namespace lmap {
@@ -21,10 +22,12 @@ struct Config {
     UINT overlayToggleKey = 'O';     // Show/hide markers on native game map
     UINT quickCollectKey  = 'C';     // Toggle collected on hovered marker (on native map)
     UINT quickTeleportKey = 'G';     // Teleport to hovered marker (on native map)
+    UINT quickSourceKey   = VK_TAB;  // Next marker source (on native map)
     std::string menuKeyName          = "N";
     std::string overlayToggleKeyName = "O";
     std::string quickCollectKeyName  = "C";
     std::string quickTeleportKeyName = "G";
+    std::string quickSourceKeyName   = "TAB";
 
     // Overlay display & motion-sync settings
     // Code of a data/lang/<code>.txt file ("en", "fr", "zh", "pt-BR"…); empty until chosen
@@ -55,6 +58,7 @@ struct Config {
     bool autoSync          = false;  // delay worked out from the game's frame time instead of syncDelayMs
     int updateCheck        = -1;     // look for a newer version at each start: 1 yes, 0 no, -1 never asked
     bool setupDone         = true;   // false: new installation, the setup guide opens by itself
+    bool trueKeysTold      = false;  // the keys shared with TrueKeys were named once
     double offsetWx        = 0.0;
     double offsetWy        = 0.0;
 
@@ -68,9 +72,14 @@ struct Config {
     // "english", "French", "cn"… -> "en", "fr", "zh"; any other code kept as written
     static std::string normalizeLanguage(const std::string& value);
     bool save(const std::filesystem::path& iniPath) const;
+    bool unread = false;  // the file is there but could not be read: never written over with the defaults
 
     static UINT parseKeyName(const std::string& name, UINT fallback);
 };
+
+// Absent: a new player. Damaged: what could be saved of it was, the damaged file is kept under another name.
+// Locked: not read, so never written over before it could be.
+enum class ProgressLoad { Absent, Read, Damaged, Locked };
 
 struct ProgressStore {
     std::unordered_set<std::string> collected;
@@ -89,8 +98,20 @@ struct ProgressStore {
         return true;
     }
 
-    bool load(const std::filesystem::path& jsonPath);
-    bool save(const std::filesystem::path& jsonPath) const;
+    ProgressLoad load(const std::filesystem::path& jsonPath, DWORD waitMs = 3000);
+    // False: not written, the file is as it was. The file it replaces is kept as "<name>.bak".
+    bool save(const std::filesystem::path& jsonPath, int tries = 6);
+    // True once after a save that first had to take in a file locked until then.
+    bool takeMerged() { return std::exchange(m_merged, false); }
+
+    static bool parse(const std::string& text, std::unordered_set<std::string>& out);
+    // The whole keys still readable in a cut or damaged file
+    static void salvage(const std::string& text, std::unordered_set<std::string>& out);
+
+private:
+    std::string text() const;
+    bool m_locked = false;
+    bool m_merged = false;
 };
 
 }  // namespace lmap

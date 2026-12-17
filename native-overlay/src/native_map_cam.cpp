@@ -1,4 +1,5 @@
 #include "native_map_cam.h"
+#include "game_build.h"
 #include "vicehook_dyn.h"
 #include <windows.h>
 #include <algorithm>
@@ -9,7 +10,6 @@ namespace lmap {
 
 namespace {
 
-constexpr uint32_t  kExpectedBuildTs         = 1794606036u;
 constexpr uintptr_t kRvaMapMgr               = 0x074FC260ull;
 constexpr uintptr_t kRvaEventHub             = 0x07F00518ull;
 constexpr uintptr_t kRvaNormToWorldFn        = 0x022DA8C0ull;
@@ -24,6 +24,7 @@ constexpr uintptr_t kMapCamOpeningOffset     = 0x450ull;
 constexpr uintptr_t kMapMgrOpenFlagOffset    = 0x40Dull;
 constexpr uintptr_t kMapMgrTargetOffset      = 0x430ull;  // pan target, under the controller's selector (checked in game)
 constexpr uintptr_t kVpCtxSizeOffset         = 0x19A44ull;
+constexpr uintptr_t kVpCtxCursorOffset       = 0x19A58ull;  // map cursor in pixels, set by the map's update at each frame
 constexpr uintptr_t kVpCtxGrcViewportOffset  = 0x1A4E0ull;
 constexpr uintptr_t kVpCtxValidFlagOffset    = 0x1ABF4ull;
 
@@ -45,6 +46,8 @@ struct RawMapCapture {
     float camHeadingDeg;
     float targetX;
     float targetY;
+    float cursorX;
+    float cursorY;
     uint64_t mapMgrPtr;
     uint64_t mapCamPtr;
     uint64_t vpCtxPtr;
@@ -165,6 +168,8 @@ bool readLiveMapCamSeh(uintptr_t base, RawMapCapture* out) {
                         out->camCenterX = bCenter[0];
                         out->camCenterY = bCenter[1];
                         out->zPlane = bCenter[2];
+                        out->cursorX = *reinterpret_cast<const float*>(vpCtx + kVpCtxCursorOffset);
+                        out->cursorY = *reinterpret_cast<const float*>(vpCtx + kVpCtxCursorOffset + 4);
                         out->camZoom = *reinterpret_cast<const float*>(candCam + kMapCamZoomOffset);
                         out->camHeadingDeg = *reinterpret_cast<const float*>(candCam + kMapCamHeadingOffset);
                         out->inInterior = (*reinterpret_cast<const uint8_t*>(candCam + kMapCamInteriorOffset) != 0);
@@ -381,9 +386,9 @@ void NativeMapCamReader::init(void* gameBase, uint32_t gameVersion) {
         vh::log("NativeMapCam: getGameBase() returned null");
         return;
     }
-    if (gameVersion != 0 && gameVersion != kExpectedBuildTs) {
-        vh::log("NativeMapCam: unexpected build %u (expected %u); probing prologue anyway",
-                gameVersion, kExpectedBuildTs);
+    if (unsupportedGameBuild(gameVersion)) {
+        vh::log("NativeMapCam: game build %u is not supported (only %u): nothing is drawn on the map", gameVersion, kKnownGameBuild);
+        return;
     }
     m_verified = probeBuildPrologueSeh(m_base, &m_imageSize);
     vh::log("NativeMapCam: base=0x%llX size=0x%zX verified=%d (read-only, tear-free, latency-synced)",
@@ -416,6 +421,8 @@ bool NativeMapCamReader::poll(NativeMapSnapshot& out) {
     out.camCenterY = std::isfinite(raw.camCenterY) ? raw.camCenterY : 0.0f;
     out.targetX = std::isfinite(raw.targetX) ? raw.targetX : out.camCenterX;
     out.targetY = std::isfinite(raw.targetY) ? raw.targetY : out.camCenterY;
+    out.cursorX = m_cursorX = std::isfinite(raw.cursorX) ? raw.cursorX : 0.0f;
+    out.cursorY = m_cursorY = std::isfinite(raw.cursorY) ? raw.cursorY : 0.0f;
     out.camZoom = (std::isfinite(raw.camZoom) && raw.camZoom > 0.0f) ? raw.camZoom : 1.0f;
     out.camHeadingDeg = std::isfinite(raw.camHeadingDeg) ? raw.camHeadingDeg : 0.0f;
     out.inInterior = raw.inInterior;
@@ -474,7 +481,11 @@ bool NativeMapCamReader::pollSynced(double nowSec, int syncDelayMs, NativeMapSna
     NativeMapSnapshot fresh{};
     const bool captured = poll(fresh);
     if (!fresh.active) {
-        if (fresh.mapMgrOpen && m_syncBuf.holdLast(nowSec, syncDelayMs, out)) return true;
+        if (fresh.mapMgrOpen && m_syncBuf.holdLast(nowSec, syncDelayMs, out)) {
+            out.cursorX = m_cursorX;
+            out.cursorY = m_cursorY;
+            return true;
+        }
         m_syncBuf.clear();
         out = fresh;
         return captured;
@@ -483,6 +494,8 @@ bool NativeMapCamReader::pollSynced(double nowSec, int syncDelayMs, NativeMapSna
     if (!m_syncBuf.sample(nowSec, syncDelayMs, out)) {
         out = fresh;
     }
+    out.cursorX = fresh.cursorX;  // the buffer keeps nothing new while the map is still
+    out.cursorY = fresh.cursorY;
     return true;
 }
 

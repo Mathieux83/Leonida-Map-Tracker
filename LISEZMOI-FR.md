@@ -1,6 +1,6 @@
 # Leonida-Map-Tracker — documentation technique
 
-**Version `1.19`**, par Dimouch-Mod — édition française de Leonida Interactive Map, version dérivée, **basée sur le projet original LeonidaInteractiveMap 1.0.0** (licence MIT, © LeonidaInteractiveMap Contributors ; voir `LICENSE` et `docs/README-upstream.md`). Ce n'est pas le projet original et il n'est pas maintenu par ses auteurs.
+**Version `1.22`**, par Dimouch-Mod — édition française de Leonida Interactive Map, version dérivée, **basée sur le projet original LeonidaInteractiveMap 1.0.0** (licence MIT, © LeonidaInteractiveMap Contributors ; voir `LICENSE` et `docs/README-upstream.md`). Ce n'est pas le projet original et il n'est pas maintenu par ses auteurs.
 
 Le numéro de version apparaît dans `ViceHook.log` à la ligne `Initializing LeonidaNativeMap v…`. Jusqu'à la `1.0.0-fr.14`, il reprenait celui de la base suivi de `-fr.N` ; depuis, les versions sont numérotées `1.1`, `1.2`, `1.3`. Le détail de chaque version est dans `CHANGELOG.md`.
 
@@ -9,6 +9,7 @@ Le numéro de version apparaît dans `ViceHook.log` à la ligne `Initializing Le
 - **Édition NativeOverlay** (`LeonidaNativeMap.asi`) : les marqueurs sont projetés directement sur la carte du jeu. L'édition Standalone du projet d'origine n'a pas été modifiée ni testée.
 - **VODKA** avec **ViceHook 0.10.0** (officiel) ou **0.3.3** (copie fournie avec Kerosene 0.11), build du jeu `1794606036` (Xbox Series 1.0.2.1). Les décalages mémoire de la caméra de carte et la synchronisation avec le jeu ne valent que pour ce build.
 - Écran ultralarge : sortie 3440 × 1440, viewport de l'interface 5160 × 2160, projection de la carte en 3840 × 2160 selon le réglage de VODKA, DPI 144 (150 %).
+- **Autres ports** : le mod ne parle qu'à ViceHook, jamais au port lui-même. Il devrait donc fonctionner partout où ViceHook tourne avec ce build du jeu ; pas testé. À regarder en premier : la ligne `verified=1` de `NativeMapCam` dans `ViceHook.log`, l'affichage par-dessus le jeu et le calage des icônes.
 
 ## Modifications par rapport à la 1.0.0
 
@@ -61,6 +62,35 @@ Le numéro de version apparaît dans `ViceHook.log` à la ligne `Initializing Le
 - Une ligne par catégorie, en UTF-8 : `<source>\t<1 affichée, 0 masquée>\t<groupe>\t<catégorie>`, avec les noms d'origine des données (anglais pour MapGenie, chinois pour Gamersky), qui ne dépendent pas de la langue de l'interface. Un test vérifie que chaque couple groupe + catégorie est unique.
 - Une catégorie absente du fichier (ajoutée par une mise à jour des données) garde le préréglage Essentiels ; les lignes inconnues ou abîmées sont ignorées. Sans fichier, rien ne change par rapport aux versions précédentes.
 - Écriture dans `filters.txt.tmp` puis remplacement, pour ne pas laisser de fichier à moitié écrit. Ni `progress.json` ni le `.ini` ne sont touchés.
+
+### Dessin de la grande carte (1.14 à 1.21)
+
+Les mesures et une grande partie du travail viennent de [Mathieux83](https://github.com/Mathieux83).
+
+- `map_data` (1.14) : les marqueurs sont rangés dans une grille de 512 m ; seules les cases visibles sont parcourues.
+- `redraw_gate.h` (1.18) : rien n'est redessiné tant que rien ne change à l'écran, sauf un filet de sécurité toutes les cinq secondes (1.19). Tout ce qui change l'image doit figurer dans `Picture`. Menu ouvert, message ou point épinglé : toujours dessiné.
+- `pin_sprites.h` (1.19) : chaque icône (catégorie, cochée ou non, taille par pas de 0,5) est dessinée une fois dans une petite image, puis recopiée en un seul appel. Depuis la 1.21, quelques-unes sont préparées par image (6 au moins, puis 1,5 ms au plus ; 6 ms pour celles qui n'ont encore aucune image), et la dernière image connue est étirée en attendant.
+- `CameraSyncBuffer::push` (1.19) : après un arrêt de plus de 0,15 s, le départ est étalé sur une image du jeu. Sur une image longue en plein mouvement, non : la carte elle-même saute, et les icônes partiraient avant elle.
+- Repères mesurés hors du jeu sur une machine (3440 × 1440) : environ 1,2 ms par image pour 2 560 icônes en déplacement, 3 ms au pire en zoomant, une image de 20 ms environ à l'ouverture de la carte.
+
+### Guide de configuration et avis de nouvelle version (depuis la 1.17)
+
+- `setup_guide.h` : pages du guide, ouvert tout seul à la première carte d'une nouvelle installation (`setup_done=0`), puis depuis les réglages. Une installation d'avant la 1.17 n'a que la question des mises à jour.
+- `update_check.*` : la version du mod est dans `kVersion`, nulle part ailleurs dans le code. Si le joueur a dit oui (`update_check=1`), une requête `HEAD` vers `releases/latest` sur GitHub, une fois par lancement ; seule l'adresse de redirection est lue. Rien n'est téléchargé.
+
+### Souris sur la carte et TrueKeys (1.22)
+
+- **Curseur du jeu** : `native_map_cam.cpp` lit aussi le curseur propre à la carte (`vpCtx + 0x19A58`, en pixels de la projection), au centre avec une manette. `steeredMapCursor` ne le suit que si le curseur de Windows est caché ou bloqué (`windowsCursorUsable`) et que celui du jeu n'est pas au centre ; sinon rien ne change. Adresse vérifiée en jeu sous VODKA ; le suivi lui-même n'y a jamais eu à servir.
+- **Journal** : `Map cursor: the game has it at …` à chaque ouverture de la carte (10 fois au plus), pour les signalements.
+- **`key_conflicts.h`** : TrueKeys est reconnu à son `truekeys.ini`, cherché près du programme, dans le dossier courant et près des fichiers de la ligne de commande. Les touches communes (d'après ses réglages par défaut) sont nommées une fois à l'écran (`truekeys_told`).
+
+### Fiabilité (depuis la 1.20)
+
+- `safe_file.h` : `progress.json`, le `.ini`, `filters.txt` et `presets.txt` sont écrits dans un fichier `.tmp`, poussés sur le disque, puis échangés. La progression remplacée devient `progress.json.bak`. Un fichier tenu par un autre programme n'est jamais pris pour un fichier absent : rien n'est écrit par-dessus, et sa lecture est retentée toutes les cinq secondes pour la progression.
+- Progression abîmée : copie gardée sous `progress.json.damaged-<date>`, puis clés encore lisibles et copie de secours réunies. Un marqueur décoché juste avant peut revenir.
+- `single_instance.h` : une seule copie du mod par jeu (mutex et événement nommés d'après le processus). La plus récente demande à l'autre de s'arrêter et démarre ensuite. Avec ViceHook 0.10.0 et plus, `unloadHandlerRegister` retire aussi les repères de la mini-carte ; avec une version plus ancienne, des repères en double peuvent rester jusqu'au prochain chargement. Une copie d'avant la 1.20 ne sait pas céder la place : le joueur est prévenu.
+- Autre sauvegarde chargée (`SaveWatch`, `PassFinds` dans `game_sync.h`) : joueur absent un instant, total du 100 % qui baisse ou bondit, ou plus de quatre trouvailles d'un coup. Ce que le jeu déclare alors est relu comme au premier chargement, sans cochage par position.
+- `game_build.h` : sur un autre build que celui connu, la carte et la téléportation sont coupées et le joueur est prévenu.
 
 ### Progression vers les 100 % (depuis la 1.19)
 
@@ -226,7 +256,7 @@ Ne pas toucher aux réglages graphiques du jeu ni aux autres mods pour corriger 
 | O | Afficher ou masquer les marqueurs |
 | C | Marquer le point survolé comme collecté |
 | G | Se téléporter au point survolé |
-| Tab | Changer de source (MapGenie, Gamersky, les deux) |
+| Tab | Changer de source (MapGenie, Gamersky, les deux) ; `quick_source_key` dans le fichier de réglages (1.22) |
 | [ / ] | Ajuster le délai de synchronisation (±5 ms) ; coupe le délai automatique (`auto_sync` dans le `.ini`) |
 
 ## Outils de recherche
@@ -243,7 +273,7 @@ Désactivés par défaut, à activer dans `LeonidaNativeMap.ini` le temps d'une 
 
 ## Contributeurs
 
-- [Mathieux83](https://github.com/Mathieux83) (Star_Lore) : affichage plus rapide de la grande carte ([pull request 4](https://github.com/dimouch-design/Leonida-Map-Tracker/pull/4), [pull request 6](https://github.com/dimouch-design/Leonida-Map-Tracker/pull/6)), départ de la carte plus doux ([signalement 5](https://github.com/dimouch-design/Leonida-Map-Tracker/issues/5)) et installation avec VISE ([signalement 2](https://github.com/dimouch-design/Leonida-Map-Tracker/issues/2)).
+- [Mathieux83](https://github.com/Mathieux83) (Star_Lore) : affichage plus rapide de la grande carte ([pull request 4](https://github.com/dimouch-design/Leonida-Map-Tracker/pull/4), [pull request 6](https://github.com/dimouch-design/Leonida-Map-Tracker/pull/6)), départ de la carte plus doux et zoom sans à-coups ([signalement 5](https://github.com/dimouch-design/Leonida-Map-Tracker/issues/5)) et installation avec VISE ([signalement 2](https://github.com/dimouch-design/Leonida-Map-Tracker/issues/2)).
 
 ## Non versionné
 

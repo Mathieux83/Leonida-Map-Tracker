@@ -29,6 +29,30 @@ const wchar_t* kQuickSearchTagsEn[5] = {
 };
 }  // namespace
 
+bool windowsCursorUsable(bool showing, bool hasPicture, const RECT& clip) {
+    return showing && hasPicture && (clip.right - clip.left > 8 || clip.bottom - clip.top > 8);
+}
+
+bool windowsCursorUsableNow() {
+    CURSORINFO cursor{};
+    cursor.cbSize = sizeof(cursor);
+    RECT clip{};
+    // Not known: taken as usable, the way it always was
+    return !GetCursorInfo(&cursor) || !GetClipCursor(&clip) ||
+           windowsCursorUsable((cursor.flags & CURSOR_SHOWING) != 0, cursor.hCursor != nullptr, clip);
+}
+
+bool steeredMapCursor(const NativeMapSnapshot& map, bool windowsCursorOk, float viewW, float viewH, float& x, float& y) {
+    if (windowsCursorOk || !map.active || map.vpW <= 1.0f || map.vpH <= 1.0f) return false;
+    if (map.cursorX == 0.0f && map.cursorY == 0.0f) return false;  // never set
+    const float nx = map.cursorX / map.vpW, ny = map.cursorY / map.vpH;
+    if (!(nx >= 0.0f && nx <= 1.0f && ny >= 0.0f && ny <= 1.0f)) return false;
+    if (std::fabs(nx - 0.5f) < 0.002f && std::fabs(ny - 0.5f) < 0.002f) return false;
+    x = nx * viewW;
+    y = ny * viewH;
+    return true;
+}
+
 MarkerRef InputController::pickProjectedPinNear(const OverlayAppState& st, float sx, float sy, float radiusDip,
                                                MarkerRef currentHover) const {
     MarkerRef best{};
@@ -77,6 +101,10 @@ void InputController::performQuickCollect(OverlayAppState& st) {
 void InputController::performQuickTeleport(OverlayAppState& st, SharedBridge& bridge) {
     MarkerRef target = st.activeDetailMarker();
     if (!target.valid()) return;
+    if (st.unsupportedGame) {  // the ground and collision functions were only checked on the known build
+        st.showToast(tr(st, "game.unsupported"), 4.0);
+        return;
+    }
     if (const Marker* m = st.data.getMarker(target)) {
         double wx = 0.0, wy = 0.0;
         st.markerWorldPos(*m, wx, wy);
@@ -479,28 +507,23 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
                                   HWND gameHwnd, float dpi, double dt) {
     st.animTime += dt;
     if (st.toastTimer > 0.0) st.toastTimer = std::max(0.0, st.toastTimer - dt);
-    if (m_vhDebounceMenu > 0.0) m_vhDebounceMenu = std::max(0.0, m_vhDebounceMenu - dt);
-    if (m_vhDebounceOverlay > 0.0) m_vhDebounceOverlay = std::max(0.0, m_vhDebounceOverlay - dt);
-    if (m_vhDebounceCollect > 0.0) m_vhDebounceCollect = std::max(0.0, m_vhDebounceCollect - dt);
-    if (m_vhDebounceTeleport > 0.0) m_vhDebounceTeleport = std::max(0.0, m_vhDebounceTeleport - dt);
-    if (m_vhDebounceSync > 0.0) m_vhDebounceSync = std::max(0.0, m_vhDebounceSync - dt);
 
     // 1. Handle keyboard requests queued from ViceHook keyboard handler
-    if (bridge.toggleMenuRequested.exchange(false)) {
-        m_vhDebounceMenu = 0.15;
+    if (bridge.toggleMenuRequested.exchange(false) &&
+        m_waysMenu.take(KeyWays::ViceHook, st.animTime)) {
         if (st.menuOpen) finishSetup(st);
         if (m_onToggleMenu) m_onToggleMenu(!st.menuOpen);
     }
-    if (bridge.toggleOverlayRequested.exchange(false)) {
-        m_vhDebounceOverlay = 0.15;
+    if (bridge.toggleOverlayRequested.exchange(false) &&
+        m_waysOverlay.take(KeyWays::ViceHook, st.animTime)) {
         executeButton(st, bridge, tel, SET_OVERLAY_ENABLED);
     }
-    if (bridge.quickCollectRequested.exchange(false) && st.nativeMap.active && !st.menuOpen) {
-        m_vhDebounceCollect = 0.15;
+    if (bridge.quickCollectRequested.exchange(false) && st.nativeMap.active && !st.menuOpen &&
+        m_waysCollect.take(KeyWays::ViceHook, st.animTime)) {
         performQuickCollect(st);
     }
-    if (bridge.quickTeleportRequested.exchange(false) && st.nativeMap.active && !st.menuOpen) {
-        m_vhDebounceTeleport = 0.15;
+    if (bridge.quickTeleportRequested.exchange(false) && st.nativeMap.active && !st.menuOpen &&
+        m_waysTeleport.take(KeyWays::ViceHook, st.animTime)) {
         performQuickTeleport(st, bridge);
     }
     if (bridge.quickSourceRequested.exchange(false) && st.nativeMap.active && !st.menuOpen) {
@@ -508,8 +531,7 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
         executeButton(st, bridge, tel, BTN_SRC_GAMERSKY + next);
     }
     int syncSteps = bridge.syncDelayNudge.exchange(0);
-    if (syncSteps != 0 && st.nativeMap.active && !st.menuOpen) {
-        m_vhDebounceSync = 0.15;
+    if (syncSteps != 0 && st.nativeMap.active && !st.menuOpen && m_waysSync.take(KeyWays::ViceHook, st.animTime)) {
         nudgeSyncDelay(st, syncSteps);
     }
 
@@ -537,7 +559,16 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
 
         float pickRadius = 20.0f;
         float sx = 0.0f, sy = 0.0f;
-        if (m_padSelector &&
+        if (steeredMapCursor(st.nativeMap, windowsCursorUsableNow(), st.viewW, st.viewH, sx, sy)) {
+            m_padSelector = false;
+            st.mouseX = sx;
+            st.mouseY = sy;
+            if (!m_steeredLogged) {
+                m_steeredLogged = true;
+                vh::log("Map cursor: Windows' cursor is hidden or held, the game's own is followed (%.0f, %.0f of %.0fx%.0f)",
+                        st.nativeMap.cursorX, st.nativeMap.cursorY, st.nativeMap.vpW, st.nativeMap.vpH);
+            }
+        } else if (m_padSelector &&
             st.nativeMap.projectWorldToDip(st.nativeMap.targetX, st.nativeMap.targetY, st.viewW, st.viewH, sx, sy)) {
             st.mouseX = sx;
             st.mouseY = sy;
@@ -562,33 +593,30 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
 
     // 3. Fallback keyboard edge-detection when game window is foreground and menu is closed
     if (ourProcFg && !st.menuOpen) {
-        auto keyEdge = [](UINT vk, bool& prev) -> bool {
-            bool now = (vk != 0) && ((GetAsyncKeyState(static_cast<int>(vk)) & 0x8000) != 0);
-            bool fired = now && !prev;
-            prev = now;
-            return fired;
+        auto keyEdge = [](UINT vk, KeyPress& key) -> bool {
+            return key.pressed(vk != 0 && (GetAsyncKeyState(static_cast<int>(vk)) & 0x8000) != 0);
         };
-        if (keyEdge(st.cfg.menuKey, m_prevMenuKey) && m_vhDebounceMenu <= 0.0) {
+        if (keyEdge(st.cfg.menuKey, m_prevMenuKey) && m_waysMenu.take(KeyWays::Own, st.animTime)) {
             if (m_onToggleMenu) m_onToggleMenu(true);
         }
-        if (keyEdge(st.cfg.overlayToggleKey, m_prevOverlayKey) && m_vhDebounceOverlay <= 0.0) {
+        if (keyEdge(st.cfg.overlayToggleKey, m_prevOverlayKey) && m_waysOverlay.take(KeyWays::Own, st.animTime)) {
             executeButton(st, bridge, tel, SET_OVERLAY_ENABLED);
         }
-        if (st.nativeMap.active && keyEdge(st.cfg.quickCollectKey, m_prevCollectKey) && m_vhDebounceCollect <= 0.0) {
+        if (st.nativeMap.active && keyEdge(st.cfg.quickCollectKey, m_prevCollectKey) && m_waysCollect.take(KeyWays::Own, st.animTime)) {
             performQuickCollect(st);
         }
-        if (st.nativeMap.active && keyEdge(st.cfg.quickTeleportKey, m_prevTeleportKey) && m_vhDebounceTeleport <= 0.0) {
+        if (st.nativeMap.active && keyEdge(st.cfg.quickTeleportKey, m_prevTeleportKey) && m_waysTeleport.take(KeyWays::Own, st.animTime)) {
             performQuickTeleport(st, bridge);
         }
-        if (st.nativeMap.active && keyEdge(VK_OEM_4, m_prevSyncMinusKey) && m_vhDebounceSync <= 0.0) {
+        if (st.nativeMap.active && keyEdge(VK_OEM_4, m_prevSyncMinusKey) && m_waysSync.take(KeyWays::Own, st.animTime)) {
             nudgeSyncDelay(st, -1);
         }
-        if (st.nativeMap.active && keyEdge(VK_OEM_6, m_prevSyncPlusKey) && m_vhDebounceSync <= 0.0) {
+        if (st.nativeMap.active && keyEdge(VK_OEM_6, m_prevSyncPlusKey) && m_waysSync.take(KeyWays::Own, st.animTime)) {
             nudgeSyncDelay(st, +1);
         }
     } else {
-        m_prevMenuKey = m_prevOverlayKey = m_prevCollectKey = m_prevTeleportKey = false;
-        m_prevSyncMinusKey = m_prevSyncPlusKey = false;
+        for (KeyPress* key : {&m_prevMenuKey, &m_prevOverlayKey, &m_prevCollectKey, &m_prevTeleportKey,
+                              &m_prevSyncMinusKey, &m_prevSyncPlusKey}) key->ignoreHeld();
     }
 }
 
@@ -756,6 +784,7 @@ void InputController::onKeyDown(OverlayAppState& st, SharedBridge& bridge, const
     }
 
     if (vk == VK_ESCAPE || (st.cfg.menuKey != 0 && vk == st.cfg.menuKey)) {
+        if (vk != VK_ESCAPE && !m_waysMenu.take(KeyWays::Own, st.animTime)) return;
         if (m_onToggleMenu) m_onToggleMenu(false);
         return;
     }

@@ -10,6 +10,7 @@
 #include <fstream>
 #include <map>
 #include <functional>
+#include <limits>
 #include <set>
 #include <tuple>
 #include <vector>
@@ -22,11 +23,15 @@
 #include <sstream>
 #include "../src/app_state.h"
 #include "../src/input_controller.h"
+#include "../src/key_conflicts.h"
+#include "../src/game_build.h"
 #include "../src/native_map_cam.h"
 #include "../src/collect_notice.h"
 #include "../src/overlay_style.h"
 #include "../src/pin_sprites.h"
 #include "../src/redraw_gate.h"
+#include "../src/safe_file.h"
+#include "../src/single_instance.h"
 #include "../src/tile_manager.h"
 #include "../src/setup_guide.h"
 #include "../src/teleport_plan.h"
@@ -1629,6 +1634,147 @@ int main(int argc, char** argv) {
     std::printf("[PASS] Datasets loaded: Gamersky=%zu markers, MapGenie=%zu markers\n",
                 st.data.gamersky.markers.size(), st.data.mapgenie.markers.size());
 
+    {
+        // progress.json: never lost to a damaged, cut, held or protected file
+        namespace fs = std::filesystem;
+        const auto dir = fs::temp_directory_path() / "leonida_progress_test";
+        fs::remove_all(dir);
+        const auto file = dir / "progress.json", bak = dir / "progress.json.bak", tmp = dir / "progress.json.tmp";
+        auto put = [](const fs::path& where, const std::string& text) { std::ofstream(where, std::ios::binary) << text; };
+        auto get = [](const fs::path& where) { std::string text; lmap::readWholeFile(where, text); return text; };
+        auto damagedCopies = [&] {
+            int n = 0;
+            for (const auto& e : fs::directory_iterator(dir)) n += e.path().filename().string().find(".damaged-") != std::string::npos;
+            return n;
+        };
+        using Load = lmap::ProgressLoad;
+        lmap::ProgressStore full;
+        CHECK(full.load(file, 0) == Load::Absent && full.collected.empty());
+        for (int i = 0; i < 300; ++i) full.collected.insert("mg:" + std::to_string(1090000 + i));
+        CHECK(full.save(file) && !fs::exists(tmp) && !fs::exists(bak));
+        full.collected.insert("mg:7");
+        CHECK(full.save(file) && fs::exists(bak) && !fs::exists(tmp));
+        lmap::ProgressStore again;
+        CHECK(again.load(file, 0) == Load::Read && again.collected == full.collected);
+        CHECK(again.load(bak, 0) == Load::Read && again.collected.size() == 300);
+        const std::string good = get(file);
+
+        // Cut: the backup and what is still readable together; the damaged file is kept, the backup untouched
+        put(file, good.substr(0, 1000));
+        CHECK(again.load(file, 0) == Load::Damaged && again.collected.size() >= 300 && damagedCopies() == 1);
+        CHECK(full.load(bak, 0) == Load::Read && full.collected.size() == 300);
+        CHECK(full.load(file, 0) == Load::Read && full.collected == again.collected);
+        // Cut without any backup (coming from 1.19): the whole keys before the cut
+        fs::remove(bak);
+        put(file, good.substr(0, 1000));
+        CHECK(again.load(file, 0) == Load::Damaged && again.collected.size() > 60 && again.collected.size() < 90);
+        for (const auto& k : again.collected) CHECK(good.find('"' + k + '"') != std::string::npos);
+        // Empty, or another content
+        fs::remove(bak);
+        for (const char* text : {"", "{}", "[1,2]", "\x01\x02"}) {
+            put(file, text);
+            CHECK(again.load(file, 0) == Load::Damaged && again.collected.empty());
+        }
+        // Stopped between the old file and the new one
+        fs::remove(file);
+        put(tmp, good);
+        CHECK(again.load(file, 0) == Load::Damaged && again.collected.size() == 301 && get(file).size() == good.size());
+
+        // A cut temporary file alone: its whole keys. A stale one goes away, and a progress deleted on purpose stays so
+        fs::remove(file);
+        fs::remove(bak);
+        put(tmp, good.substr(0, 1000));
+        CHECK(again.load(file, 0) == Load::Damaged && again.collected.size() > 60);
+        put(file, good);
+        put(tmp, good);
+        CHECK(again.load(file, 0) == Load::Read && !fs::exists(tmp));
+        fs::remove(file);
+        CHECK(again.load(file, 0) == Load::Absent && again.collected.empty());
+
+        // Settings held at the start: neither read nor replaced with the defaults
+        {
+            const auto ini = dir / "test.ini";
+            lmap::Config mine;
+            mine.load(ini);
+            mine.syncDelayMs = 77;
+            mine.setupDone = true;
+            CHECK(mine.save(ini));
+            const std::string kept = get(ini);
+            HANDLE h = CreateFileW(ini.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            lmap::Config held2;
+            CHECK(!held2.load(ini) && held2.unread);
+            CloseHandle(h);
+            CHECK(!held2.save(ini) && get(ini) == kept);
+            lmap::Config free2;
+            CHECK(free2.load(ini) && free2.syncDelayMs == 77 && free2.setupDone);
+        }
+
+        // Held by another program: not read, so not written over; taken in once it is free
+        put(file, good);
+        HANDLE held = CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        CHECK(held != INVALID_HANDLE_VALUE);
+        CHECK(again.load(file, 0) == Load::Locked && again.collected.empty());
+        again.collected.insert("mg:8");
+        CHECK(!again.save(file) && !again.takeMerged());
+        CloseHandle(held);
+        CHECK(get(file) == good);
+        CHECK(again.save(file) && again.takeMerged() && !again.takeMerged() && again.collected.size() == 302);
+        CHECK(full.load(file, 0) == Load::Read && full.collected == again.collected);
+
+        // Protected file: the failure is told, the file stays, nothing is left beside it
+        SetFileAttributesW(file.c_str(), FILE_ATTRIBUTE_READONLY);
+        full.collected.insert("mg:9");
+        const std::string before = get(file);
+        CHECK(!full.save(file) && get(file) == before && !fs::exists(tmp));
+        SetFileAttributesW(file.c_str(), FILE_ATTRIBUTE_NORMAL);
+        CHECK(full.save(file));
+
+        // The same through the map's data, with the message for the player
+        {
+            lmap::MapDataStore store;
+            store.progressPath = file;
+            SetFileAttributesW(file.c_str(), FILE_ATTRIBUTE_READONLY);
+            using Notice = lmap::MapDataStore::ProgressNotice;
+            CHECK(!store.saveProgress() && store.progressNotice == Notice::None);
+            store.retryProgressSave();
+            store.retryProgressSave();
+            CHECK(store.progressNotice == Notice::NotSaved);
+            SetFileAttributesW(file.c_str(), FILE_ATTRIBUTE_NORMAL);
+            store.progress.load(file, 0);
+            store.retryProgressSave();
+            store.progressNotice = Notice::None;
+            for (int i = 0; i < 4; ++i) store.retryProgressSave();
+            CHECK(store.progressNotice == Notice::None);
+        }
+        fs::remove_all(dir);
+        std::printf("[PASS] Progress file: damaged, cut, held or protected, nothing lost\n");
+    }
+
+    {
+        // One copy at a time; another save is noticed, play is not
+        lmap::SingleInstance first, second;
+        CHECK(first.claim() && first.claim() && !second.claim() && !first.stopAsked());
+        lmap::SingleInstance::askOtherToStop();
+        CHECK(first.stopAsked() && !second.claim());
+        first.release();
+        CHECK(second.claim() && !second.stopAsked());
+        second.release();
+
+        using Sign = lmap::SaveWatch::Sign;
+        lmap::SaveWatch w;
+        CHECK(w.player(false) == Sign::None && w.player(true) == Sign::None && w.player(true) == Sign::None);
+        CHECK(w.player(false) == Sign::Gap && w.player(false) == Sign::None && w.player(true) == Sign::None);
+        CHECK(w.completion(-1.0f) == Sign::None && w.completion(40.7f) == Sign::None && w.completion(40.7f) == Sign::None);
+        CHECK(w.completion(41.2f) == Sign::None && w.completion(-1.0f) == Sign::None && w.completion(41.2f) == Sign::None);
+        CHECK(w.completion(12.0f) == Sign::Progress && w.completion(12.1f) == Sign::None && w.completion(41.2f) == Sign::Progress);
+        lmap::PassFinds finds;
+        for (uint32_t i = 0; i < lmap::PassFinds::kMostAtOnce; ++i) finds.add({i, 0, 0, {}});
+        CHECK(!finds.tooMany());
+        finds.add({9, 0, 0, {}});
+        CHECK(finds.tooMany() && finds.take().size() == 5 && finds.take().empty() && !finds.tooMany());
+        std::printf("[PASS] One copy of the mod at a time; another save noticed\n");
+    }
+
     // 5. Headless Direct2D + WIC IconAtlas + Native Overlay + 3-Tab Control Menu render test
     Microsoft::WRL::ComPtr<ID3D11Device> d3dDev;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3dCtx;
@@ -1769,14 +1915,44 @@ int main(int argc, char** argv) {
         const std::size_t badgeIdx = (75 * 160 + 89) * 4;  // BGRA at (89, 75)
         CHECK(spritePx[badgeIdx + 1] > 120 && spritePx[badgeIdx + 1] > spritePx[badgeIdx + 2]);
 
-        // A far tier evicts the old one: the radius-10 sprite is queued again
-        d2dCtx->BeginDraw();
-        CHECK(!sprites.draw(d2dCtx.Get(), icons.mapgenieAtlas(), spriteCat, 80.0f, 80.0f, 20.0f, true, 1.0f));
-        CHECK(SUCCEEDED(d2dCtx->EndDraw()));
+        // Another size: the last sprite stands in at once, the right one comes next; then nothing waits
+        auto drawAt = [&](float radius) {
+            sprites.beginFrame();
+            d2dCtx->BeginDraw();
+            const bool drawn = sprites.draw(d2dCtx.Get(), icons.mapgenieAtlas(), spriteCat, 80.0f, 80.0f, radius, true, 1.0f);
+            d2dCtx->EndDraw();
+            return drawn;
+        };
+        CHECK(drawAt(10.0f) && !sprites.waiting());
+        CHECK(drawAt(20.0f) && sprites.waiting() && sprites.cachedCount() == 0);  // the far size was dropped
         sprites.buildPending();
-        d2dCtx->BeginDraw();
-        CHECK(!sprites.draw(d2dCtx.Get(), icons.mapgenieAtlas(), spriteCat, 80.0f, 80.0f, 10.0f, true, 1.0f));
-        CHECK(SUCCEEDED(d2dCtx->EndDraw()));
+        CHECK(sprites.cachedCount() == 1 && drawAt(20.0f) && !sprites.waiting());
+
+        // Many at once: a few per frame, all of them in the end
+        {
+            lmap::PinSprites many;
+            CHECK(many.init(d2dCtx.Get()));
+            const auto& cats = st.data.mapgenie.categories;
+            auto drawAll = [&](float radius) {
+                int direct = 0;
+                many.beginFrame();
+                d2dCtx->BeginDraw();
+                for (const auto& c : cats) direct += many.draw(d2dCtx.Get(), icons.mapgenieAtlas(), &c, 80.0f, 80.0f, radius, false, 1.0f) ? 0 : 1;
+                d2dCtx->EndDraw();
+                many.buildPending();
+                return direct;
+            };
+            CHECK(drawAll(10.0f) == static_cast<int>(cats.size()) && many.waiting() && many.cachedCount() >= 6);
+            int frames = 1;
+            while (many.waiting() && frames < 200) { drawAll(10.0f); ++frames; }
+            CHECK(!many.waiting() && many.cachedCount() == cats.size());
+            CHECK(drawAll(12.0f) == 0 && many.waiting());  // a zoom step: never the slow drawing again
+            for (int i = 0; i < 5; ++i) CHECK(drawAll(12.0f + static_cast<float>(i)) == 0);  // quicker than they are made
+            for (frames = 0; many.waiting() && frames < 200; ++frames) drawAll(16.0f);
+            CHECK(!many.waiting() && many.cachedCount() == cats.size());
+            many.shutdown();
+            CHECK(!many.waiting() && many.cachedCount() == 0);
+        }
 
         d2dCtx->SetTarget(rt.Get());
         std::printf("[PASS] Pin sprites match the direct drawing (mean diff %.2f)\n", meanDiff);
@@ -2231,6 +2407,134 @@ int main(int argc, char** argv) {
         st.data.gamersky.applyPresetCoreCollectibles();
         std::filesystem::remove_all(tmpDir);
         std::printf("[PASS] Setup guide: every page answered, closed, reopened, drawn in four languages\n");
+    }
+
+    {
+        // The key that closes the menu is still held at the next look: not a new press
+        lmap::KeyPress key;
+        CHECK(!key.pressed(false) && key.pressed(true) && !key.pressed(true));
+        key.ignoreHeld();  // the menu was open
+        CHECK(!key.pressed(true) && !key.pressed(true) && !key.pressed(false) && key.pressed(true));
+        key.ignoreHeld();
+        CHECK(!key.pressed(false) && key.pressed(true));  // released before the menu closed
+        CHECK(!lmap::repeatsWhileHeld('N') && !lmap::repeatsWhileHeld(VK_ESCAPE) && lmap::repeatsWhileHeld(VK_BACK));
+        // One press seen by both ways, in either order, counts once; the next press counts again
+        lmap::KeyWays ways;
+        using W = lmap::KeyWays;
+        CHECK(ways.take(W::Own, 1.00) && !ways.take(W::ViceHook, 1.04));
+        CHECK(ways.take(W::ViceHook, 2.00) && !ways.take(W::Own, 2.04));
+        CHECK(ways.take(W::ViceHook, 2.20) && ways.take(W::Own, 3.00));
+        std::printf("[PASS] Menu key: a held key is one press\n");
+    }
+
+    {
+        // The game's own map cursor, moved by a keyboard and mouse mod (TrueKeys) while Windows' is hidden or held
+        lmap::NativeMapSnapshot mapSnap;
+        mapSnap.active = true;
+        mapSnap.vpW = 3840.0f;
+        mapSnap.vpH = 2160.0f;
+        float x = -1.0f, y = -1.0f;
+        CHECK(!lmap::steeredMapCursor(mapSnap, false, 1920.0f, 1080.0f, x, y));  // never set by the game
+        mapSnap.cursorX = 1920.0f;
+        mapSnap.cursorY = 1080.0f;
+        CHECK(!lmap::steeredMapCursor(mapSnap, false, 1920.0f, 1080.0f, x, y));  // in the centre: a controller
+        mapSnap.cursorX = 960.0f;
+        mapSnap.cursorY = 1620.0f;
+        CHECK(lmap::steeredMapCursor(mapSnap, false, 1920.0f, 1080.0f, x, y));
+        CHECK(std::fabs(x - 480.0f) < 0.01f && std::fabs(y - 810.0f) < 0.01f);
+        CHECK(!lmap::steeredMapCursor(mapSnap, true, 1920.0f, 1080.0f, x, y));  // Windows' cursor works: as before
+        for (float bad : {-5.0f, 9000.0f, std::numeric_limits<float>::quiet_NaN()}) {
+            mapSnap.cursorX = bad;
+            CHECK(!lmap::steeredMapCursor(mapSnap, false, 1920.0f, 1080.0f, x, y));
+        }
+        // Windows' cursor: shown and free, hidden, shown without a picture, held in the centre
+        const RECT screen{0, 0, 2560, 1440}, pin{1280, 720, 1281, 721};
+        CHECK(lmap::windowsCursorUsable(true, true, screen));
+        CHECK(!lmap::windowsCursorUsable(false, true, screen) && !lmap::windowsCursorUsable(true, false, screen));
+        CHECK(!lmap::windowsCursorUsable(true, true, pin));
+        std::printf("[PASS] Map cursor of the game: followed only when it is the one the mouse moves\n");
+    }
+
+    {
+        // Read where the game keeps it, and kept up to date on a still map. A pretend game, in memory.
+        constexpr size_t kImage = 0x8000000;
+        auto* base = static_cast<uint8_t*>(VirtualAlloc(nullptr, kImage, MEM_RESERVE, PAGE_READWRITE));
+        auto* heap = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x40000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+        CHECK(base && heap);
+        auto page = [&](size_t rva) { return VirtualAlloc(base + rva, 0x1000, MEM_COMMIT, PAGE_READWRITE) != nullptr; };
+        CHECK(page(0) && page(0x74FC000) && page(0x7F00000) && page(0x22DA000));
+        auto put = [](uint8_t* at, auto value) { std::memcpy(at, &value, sizeof(value)); };
+        auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+        dos->e_magic = IMAGE_DOS_SIGNATURE;
+        dos->e_lfanew = 0x80;
+        auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + 0x80);
+        nt->Signature = IMAGE_NT_SIGNATURE;
+        nt->OptionalHeader.SizeOfImage = kImage;
+        const uint8_t prologue[8] = {0x56, 0x48, 0x83, 0xEC, 0x30, 0x48, 0x89, 0xCE};
+        std::memcpy(base + 0x22DA8C0, prologue, 8);
+        uint8_t *mgr = heap, *hub = heap + 0x1000, *buckets = heap + 0x1100, *entry = heap + 0x1200,
+                *cam = heap + 0x2000, *vp = heap + 0x4000;
+        put(base + 0x74FC260, mgr);
+        put(mgr + 0x40D, uint8_t{1});
+        put(base + 0x7F00518, hub);
+        put(hub + 0x28, uint32_t{1});
+        put(hub + 0x20, buckets);
+        put(buckets, entry);
+        put(entry, uint32_t{0x23});
+        put(entry + 8, cam + 0x2B0);
+        put(cam, cam);
+        put(cam + 0x153, uint8_t{1});
+        put(cam + 0x155, uint8_t{1});
+        put(cam + 0x1C0, vp);
+        put(vp + 0x1ABF4, uint8_t{1});
+        put(vp + 0x19A44, 1920.0f);
+        put(vp + 0x19A48, 1080.0f);
+        put(vp + 0x19A58, 700.0f);
+        put(vp + 0x19A5C, 300.0f);
+        lmap::NativeMapCamReader reader;
+        reader.init(base, lmap::kKnownGameBuild);
+        lmap::NativeMapSnapshot mapSnap;
+        CHECK(reader.pollSynced(10.0, 40, mapSnap) && mapSnap.active);
+        CHECK(mapSnap.vpW == 1920.0f && mapSnap.cursorX == 700.0f && mapSnap.cursorY == 300.0f);
+        put(vp + 0x19A58, 900.0f);  // the map does not move, the cursor does
+        CHECK(reader.pollSynced(10.01, 40, mapSnap) && mapSnap.cursorX == 900.0f);
+        put(vp + 0x1ABF4, uint8_t{0});  // one missed look
+        CHECK(reader.pollSynced(10.02, 40, mapSnap) && mapSnap.active && mapSnap.cursorX == 900.0f);
+        VirtualFree(heap, 0, MEM_RELEASE);
+        VirtualFree(base, 0, MEM_RELEASE);
+        std::printf("[PASS] Map cursor of the game: read from its place, on a still map too\n");
+    }
+
+    {
+        // TrueKeys: found by its file, and only the keys both mods use are named
+        const auto dir = std::filesystem::temp_directory_path() / "leonida_truekeys_test";
+        std::filesystem::create_directories(dir);
+        std::filesystem::remove(dir / "truekeys.ini");
+        CHECK(!lmap::trueKeysIn({dir, {}}));
+        { std::ofstream f(dir / "truekeys.ini"); f << "[options]\n"; }
+        CHECK(lmap::trueKeysIn({{}, dir}));
+        std::filesystem::remove_all(dir);
+
+        lmap::Config keys;
+        CHECK(keys.quickSourceKey == VK_TAB);
+        CHECK(lmap::keysSharedWithTrueKeys(keys) == "N, C, TAB");
+        keys.menuKeyName = "F9";
+        keys.quickCollectKeyName = "k";
+        keys.quickSourceKeyName = "none";
+        keys.trueKeysTold = true;
+        keys.parseKeys();
+        CHECK(keys.quickSourceKey == 0 && lmap::keysSharedWithTrueKeys(keys).empty());
+        CHECK(keys.save(tmpIni));
+        lmap::Config back;
+        CHECK(back.load(tmpIni) && back.quickSourceKey == 0 && back.menuKey == VK_F9 && back.trueKeysTold);
+        // G on the map is free in TrueKeys; opening the menu is for everywhere, the horn included
+        lmap::Config g;
+        g.menuKeyName = "G";
+        g.quickCollectKeyName = "K";
+        g.quickSourceKeyName = "J";
+        g.parseKeys();
+        CHECK(lmap::keysSharedWithTrueKeys(g) == "G");
+        std::printf("[PASS] TrueKeys: found, shared keys named, source key set in the .ini\n");
     }
 
     {

@@ -1,10 +1,13 @@
 #include "overlay_window.h"
+#include "game_build.h"
 #include "collect_notice.h"
 #include "setup_guide.h"
 #include "update_check.h"
 #include "overlay_style.h"
+#include "key_conflicts.h"
 #include "vicehook_dyn.h"
 #include <windowsx.h>
+#include <shellapi.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -51,6 +54,25 @@ BOOL CALLBACK enumWindowsProc(HWND hwnd, LPARAM lParam) {
 }
 }  // namespace
 
+std::vector<std::filesystem::path> possibleGameDirs() {
+    std::vector<std::filesystem::path> dirs;
+    std::error_code ec;
+    wchar_t exe[MAX_PATH * 2] = {};
+    const DWORD len = GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)));
+    if (len > 0 && len < std::size(exe)) dirs.push_back(std::filesystem::path(exe).parent_path());
+    dirs.push_back(std::filesystem::current_path(ec));
+    int count = 0;
+    if (LPWSTR* args = CommandLineToArgvW(GetCommandLineW(), &count)) {
+        for (int i = 1; i < count; ++i) {
+            const std::filesystem::path arg(args[i]);
+            if (std::filesystem::is_directory(arg, ec)) dirs.push_back(arg);
+            else if (std::filesystem::is_regular_file(arg, ec)) dirs.push_back(arg.parent_path());
+        }
+        LocalFree(args);
+    }
+    return dirs;
+}
+
 void OverlayWindow::start(HINSTANCE hInst, const std::filesystem::path& baseDir, SharedBridge* bridge) {
     if (m_running.exchange(true)) return;
     m_hInst = hInst;
@@ -66,8 +88,7 @@ void OverlayWindow::start(HINSTANCE hInst, const std::filesystem::path& baseDir,
 }
 
 void OverlayWindow::stop(bool insideDllMain) {
-    if (!m_running.exchange(false)) return;
-    if (m_hwnd) {
+    if (m_running.exchange(false) && m_hwnd) {
         PostMessageW(m_hwnd, WM_CLOSE, 0, 0);
     }
     if (insideDllMain) {
@@ -114,6 +135,12 @@ bool OverlayWindow::createOverlayHwnd() {
 }
 
 bool OverlayWindow::initGraphics(int width, int height) {
+    if (createGraphics(width, height)) return true;
+    releaseGraphics();  // nothing half made is ever drawn with
+    return false;
+}
+
+bool OverlayWindow::createGraphics(int width, int height) {
     releaseGraphics();
     m_width = std::max(64, width);
     m_height = std::max(64, height);
@@ -182,8 +209,7 @@ bool OverlayWindow::initGraphics(int width, int height) {
     if (!resizeSwapChain(m_width, m_height)) return false;
 
     m_icons.init(m_state.baseDir, m_d2dCtx.Get());
-    m_ui.init(m_d2dFactory.Get(), m_d2dCtx.Get());
-    return true;
+    return m_ui.init(m_d2dFactory.Get(), m_d2dCtx.Get());
 }
 
 bool OverlayWindow::resizeSwapChain(int width, int height) {
@@ -306,15 +332,19 @@ void OverlayWindow::syncToGameWindow() {
     }
     const UINT dpi = GetDpiForWindow(m_hwnd);
     if (w != m_width || h != m_height || (dpi >= 72 && dpi <= 384 && dpi != m_dpi)) {
-        resizeSwapChain(w, h);
+        if (!resizeSwapChain(w, h)) releaseGraphics();  // made again by the loop
     }
 }
 
 void OverlayWindow::threadMain() {
     struct DoneGuard {
         std::atomic<bool>& flag;
-        ~DoneGuard() { flag.store(true, std::memory_order_release); }
-    } doneGuard{m_cleanupDone};
+        SingleInstance& instance;
+        ~DoneGuard() {
+            instance.release();
+            flag.store(true, std::memory_order_release);
+        }
+    } doneGuard{m_cleanupDone, m_instance};
 
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -363,14 +393,24 @@ void OverlayWindow::threadMain() {
     if (m_bridge) {
         m_mapCam.init(m_bridge->gameBase, m_bridge->gameVersion);
     }
+    std::string trueKeysShared;  // still to be told, once per installation
+    if (trueKeysIn(possibleGameDirs())) {
+        const std::string shared = keysSharedWithTrueKeys(m_state.cfg);
+        vh::log("TrueKeys is installed, keys used by both mods: %s", shared.empty() ? "none" : shared.c_str());
+        if (!m_state.cfg.trueKeysTold) trueKeysShared = shared;
+    }
     m_input.setCallbacks([this](bool open) { setMenuMode(open); });
 
-    for (int i = 0; i < 150 && m_running.load(); ++i) {
+    const auto stopping = [this] {
+        if (m_bridge && m_instance.stopAsked()) m_bridge->shutdownRequested.store(true, std::memory_order_release);
+        return !m_running.load() || (m_bridge && m_bridge->shutdownRequested.load());
+    };
+    for (int i = 0; i < 150 && !stopping(); ++i) {
         m_gameHwnd = findGameWindow();
         if (m_gameHwnd) break;
         Sleep(100);
     }
-    if (!m_running.load()) {
+    if (stopping()) {
         CoUninitialize();
         return;
     }
@@ -387,12 +427,7 @@ void OverlayWindow::threadMain() {
         initH = std::max(360, static_cast<int>(cr.bottom - cr.top));
     }
 
-    if (!initGraphics(initW, initH)) {
-        DestroyWindow(m_hwnd);
-        m_hwnd = nullptr;
-        CoUninitialize();
-        return;
-    }
+    if (!initGraphics(initW, initH)) vh::log("Overlay: the graphics could not be prepared, tried again every two seconds");
 
     vh::log("LeonidaNativeMap overlay ready (%dx%d, DPI=%.0f, waitable=%d, syncDelay=%dms). Menu=%s, Toggle=%s",
             m_width, m_height, m_dpi, m_frameLatencyWaitable ? 1 : 0, m_state.cfg.syncDelayMs,
@@ -400,6 +435,8 @@ void OverlayWindow::threadMain() {
 
     auto lastTime = std::chrono::steady_clock::now();
     MapProjectionExtent projectionExtent;
+    bool mapCursorLogged = false;  // for this opening of the map
+    int mapCursorLines = 0;
     float loggedProjectionW = 0.0f, loggedProjectionH = 0.0f;
     MSG msg{};
     // Between two looks at a still map. A plain Sleep can last 16 ms: the first frame of a move would be late
@@ -419,7 +456,12 @@ void OverlayWindow::threadMain() {
     bool frameGen = false;
     double frameGenCheckSec = 0.0;
 
-    while (m_running.load() && (!m_bridge || !m_bridge->shutdownRequested.load())) {
+    double graphicsRetrySec = 0.0, progressRetrySec = 0.0, playedSec = 0.0;
+    bool unsupportedTold = false, oldCopy = false, oldCopyTold = false;
+    double oldCopyNextSec = 0.0;
+    if (m_bridge) m_state.unsupportedGame = unsupportedGameBuild(m_bridge->gameVersion);
+
+    while (!stopping()) {
         // Wait for previous flip scanout BEFORE sampling camera so our matrix timestamp has minimal jitter
         if (m_visible && m_frameLatencyWaitable && !m_latencyTokenConsumed) {
             if (WaitForSingleObjectEx(m_frameLatencyWaitable, 50, TRUE) == WAIT_OBJECT_0) {
@@ -542,7 +584,49 @@ void OverlayWindow::threadMain() {
             if (!newer.empty()) vh::log("Update check: version %s is out (this is %s)", newer.c_str(), kVersion);
         }
         mapOpenSec = m_state.nativeMap.active ? mapOpenSec + dt : 0.0;
-        if (!m_state.newerVersion.empty() && !updateTold && mapOpenSec > 0.5 && m_state.toastTimer <= 0.0) {
+        if (m_bridge && m_state.unsupportedGame && m_bridge->readTelemetry().valid) playedSec += dt;
+        if (m_state.unsupportedGame && !unsupportedTold && playedSec > 5.0 && m_state.toastTimer <= 0.0) {
+            unsupportedTold = true;
+            m_state.showToast(m_state.texts.text("game.unsupported"), 8.0);
+        }
+        // A copy from before 1.20 (a backup .asi left in the folder) does not know how to give way
+        if (!oldCopyTold && nowSec >= oldCopyNextSec) {
+            oldCopyNextSec = nowSec + 10.0;
+            for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, kOverlayClassName, nullptr)) != nullptr;) {
+                DWORD pid = 0;
+                GetWindowThreadProcessId(h, &pid);
+                if (h == m_hwnd || pid != GetCurrentProcessId()) continue;
+                if (!std::exchange(oldCopy, true)) {
+                    vh::log("An older copy of this mod is running too: remove the other LeonidaNativeMap .asi from the plugin folder");
+                }
+            }
+            if (oldCopy && overlayOpen() && m_state.toastTimer <= 0.0) {
+                oldCopyTold = true;
+                m_state.showToast(m_state.texts.text("game.old_copy"), 10.0);
+            }
+        }
+        if (!trueKeysShared.empty() && overlayOpen() && m_state.toastTimer <= 0.0) {
+            wchar_t text[200];
+            std::swprintf(text, 200, m_state.texts.text("game.truekeys"), MapDataStore::utf8ToWide(trueKeysShared).c_str());
+            m_state.showToast(text, 10.0);
+            trueKeysShared.clear();
+            m_state.cfg.trueKeysTold = true;
+            m_state.saveConfig();
+        }
+        if (nowSec >= progressRetrySec) {
+            progressRetrySec = nowSec + 5.0;
+            m_state.data.retryProgressSave();
+        }
+        if (m_state.data.progressNotice != MapDataStore::ProgressNotice::None && overlayOpen() && m_state.toastTimer <= 0.0) {
+            const auto notice = std::exchange(m_state.data.progressNotice, MapDataStore::ProgressNotice::None);
+            wchar_t text[200];
+            std::swprintf(text, 200, m_state.texts.text("progress_file.recovered"), m_state.data.progressRecovered);
+            m_state.showToast(notice == MapDataStore::ProgressNotice::Recovered ? std::wstring(text)
+                              : std::wstring(m_state.texts.text(notice == MapDataStore::ProgressNotice::Lost ? "progress_file.lost" : "progress_file.not_saved")), 8.0);
+        }
+        // On a build without the map, the message comes while playing: that is when an update is needed
+        const bool canTell = mapOpenSec > 0.5 || (m_state.unsupportedGame && playedSec > 15.0);
+        if (!m_state.newerVersion.empty() && !updateTold && canTell && m_state.toastTimer <= 0.0) {
             updateTold = true;
             m_state.showToast(m_state.texts.text("update.available") + m_state.newerVersion +
                               L"  ·  [" + MapDataStore::utf8ToWide(m_state.cfg.menuKeyName) + L"]", 5.0);
@@ -568,6 +652,17 @@ void OverlayWindow::threadMain() {
             loggedProjectionH = m_state.nativeMap.vpH;
             vh::log("NativeMapCam: projection %.0fx%.0f, camera viewport %.0fx%.0f, output client %dx%d, DPI %.0f",
                     loggedProjectionW, loggedProjectionH, cameraViewportW, cameraViewportH, m_width, m_height, m_dpi);
+        }
+
+        // For reports about the mouse on the map: where the game has its own cursor, a moment after the map opens
+        if (!m_state.nativeMap.active) {
+            mapCursorLogged = false;
+        } else if (!mapCursorLogged && mapOpenSec > 1.5 && mapCursorLines < 10) {
+            mapCursorLogged = true;
+            ++mapCursorLines;
+            vh::log("Map cursor: the game has it at %.0f, %.0f of %.0fx%.0f, Windows' cursor %s",
+                    m_state.nativeMap.cursorX, m_state.nativeMap.cursorY, m_state.nativeMap.vpW, m_state.nativeMap.vpH,
+                    windowsCursorUsableNow() ? "can be followed" : "is hidden or held");
         }
 
         PlayerTelemetry tel = m_bridge ? m_bridge->readTelemetry() : PlayerTelemetry{};
@@ -649,8 +744,13 @@ void OverlayWindow::threadMain() {
             if (drawLogs++ < 5) vh::log("Map overlay: %ld frames drawn, %ld left as they were (nothing moved)", drawn, leftAsIs);
             drawn = leftAsIs = 0;
         }
+        if (!m_d2dCtx && nowSec >= graphicsRetrySec) {
+            graphicsRetrySec = nowSec + 2.0;
+            if (initGraphics(m_width, m_height)) vh::log("Overlay: graphics ready again");
+            else if (m_state.menuOpen) setMenuMode(false);  // an invisible menu would keep the keyboard
+        }
         const bool ready = m_visible && m_d2dCtx && m_swapChain;
-        if (ready && !m_redraw.needed(nowSec, m_state, tel, m_width, m_height)) {
+        if (ready && !m_redraw.needed(nowSec, m_state, tel, m_width, m_height) && !m_ui.pictureUnfinished()) {
             ++leftAsIs;
             LARGE_INTEGER due{};
             due.QuadPart = -40000;  // 4 ms
@@ -664,14 +764,16 @@ void OverlayWindow::threadMain() {
             HRESULT hr = m_swapChain->Present(1, 0);
             if (SUCCEEDED(hr)) {
                 m_latencyTokenConsumed = false;
-            } else if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
-                initGraphics(m_width, m_height);
+            } else {
+                vh::log("Overlay: the graphics device was lost (0x%08X)", static_cast<unsigned>(hr));
+                releaseGraphics();  // made again by the loop, at most every two seconds
             }
         } else {
             Sleep(16);
         }
     }
 
+    m_state.data.retryProgressSave();
     if (shortWait) CloseHandle(shortWait);
     PlaySoundW(nullptr, nullptr, 0);
     if (m_state.menuOpen) setMenuMode(false);
@@ -704,7 +806,10 @@ LRESULT OverlayWindow::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
 
     switch (msg) {
         case WM_CLOSE:
-            m_running.store(false);
+            if (m_running.load() && (!m_bridge || !m_bridge->shutdownRequested.load())) {
+                setMenuMode(false);  // Alt+F4 on the menu: the menu goes, not the mod. The next one is for the game
+                return 0;
+            }
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY:
@@ -750,6 +855,8 @@ LRESULT OverlayWindow::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             break;
         case WM_KEYDOWN:
             if (m_state.menuOpen && m_bridge) {
+                const bool repeat = (lParam & (1 << 30)) != 0;
+                if (repeat && !repeatsWhileHeld(wParam)) return 0;
                 m_input.onKeyDown(m_state, *m_bridge, m_bridge->readTelemetry(), wParam);
                 return 0;
             }
