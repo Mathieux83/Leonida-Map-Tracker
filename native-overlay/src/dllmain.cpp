@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -530,8 +531,19 @@ void scriptMain() {
         }
     };
 
+    // --- diag script thread (temporary) ---
+    static FILE* diagScript = nullptr;
+    static double diagScriptNext = 0.0;
+    static long dScanChunks = 0, dGaps = 0, dTicks = 0;
+    static double dScanMax = 0, dScanSum = 0, dTickMax = 0;
+    if (!diagScript) {
+        diagScript = std::fopen((dataDir / "diag-script.csv").string().c_str(), "w");
+        if (diagScript) std::fprintf(diagScript, "epoch_s,ticks,scan_chunks,scan_ms_sum,scan_ms_max,gaps,tick_ms_max\n");
+    }
+
     while (!g_bridge.shutdownRequested.load(std::memory_order_relaxed)) {
-        ++ticks;
+        ++ticks; ++dTicks;
+        const auto diagTick0 = std::chrono::steady_clock::now();
 
         // 1. While Control Menu is open, block keyboard input to the game (controller untouched)
         if (g_bridge.menuOpen.load(std::memory_order_acquire)) {
@@ -590,10 +602,11 @@ void scriptMain() {
             }
             recentPath.clear();
         };
-        if (saveWatch.player(tel.valid) == lmap::SaveWatch::Sign::Gap) restartSync(true);
+        if (saveWatch.player(tel.valid) == lmap::SaveWatch::Sign::Gap) { ++dGaps; restartSync(true); }
 
         // 4. Ask the game which collectibles are found (once a save is running)
         pedValidTicks = tel.valid ? pedValidTicks + 1 : 0;
+        const auto diagScan0 = std::chrono::steady_clock::now();
         if (!scanHashes.empty() && pedValidTicks > 120 && ticks >= scanResumeTick &&
             g_bridge.gameSyncEnabled.load(std::memory_order_relaxed)) {
             for (int n = 0; n < 12 && scanCursor < scanHashes.size(); ++n, ++scanCursor) {
@@ -665,6 +678,8 @@ void scriptMain() {
                 scanBaselineDone = true;
                 scanResumeTick = ticks + 90;  // short pause: a pickup must be seen while the player is still there
             }
+            const double scanMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - diagScan0).count();
+            ++dScanChunks; dScanSum += scanMs; if (scanMs > dScanMax) dScanMax = scanMs;
         }
 
         // 4b. Gang locations cleared and weapon kits owned
@@ -1081,6 +1096,17 @@ void scriptMain() {
             }
         }
 
+        {
+            const double tickMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - diagTick0).count();
+            if (tickMs > dTickMax) dTickMax = tickMs;
+            const double nowS = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            if (diagScript && nowS >= diagScriptNext) {
+                diagScriptNext = nowS + 1.0;
+                std::fprintf(diagScript, "%.0f,%ld,%ld,%.2f,%.2f,%ld,%.2f\n", nowS, dTicks, dScanChunks, dScanSum, dScanMax, dGaps, dTickMax);
+                std::fflush(diagScript);
+                dTicks = dScanChunks = dGaps = 0; dScanSum = dScanMax = dTickMax = 0;
+            }
+        }
         vh::wait(0);
     }
 
