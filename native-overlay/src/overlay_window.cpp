@@ -497,7 +497,12 @@ void OverlayWindow::threadMain() {
                         autoSync.valueMs(), m_mapCam.gameFrameSec() * 1000.0, frameGen ? "loaded" : "not loaded");
             }
         }
-        m_mapCam.pollSynced(nowSec, m_state.syncDelayMs(), m_state.nativeMap);
+        {
+            const auto p0 = std::chrono::steady_clock::now();
+            m_mapCam.pollSynced(nowSec, m_state.syncDelayMs(), m_state.nativeMap);
+            const double pMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - p0).count();
+            dPollSum += pMs; if (pMs > dPollMax) dPollMax = pMs;
+        }
         if (m_bridge) {
             m_bridge->nativeMapOpen.store(m_state.nativeMap.active, std::memory_order_relaxed);
         }
@@ -701,6 +706,7 @@ void OverlayWindow::threadMain() {
             }
         }
         // Minimap blips: nearest uncollected markers, refreshed about once a second
+        const auto diagMm0 = std::chrono::steady_clock::now();
         if (m_bridge && nowSec >= minimapNextSec) {
             minimapNextSec = nowSec + 1.0;
             const bool wanted = m_state.cfg.minimapBlips > 0 && m_state.cfg.overlayEnabled && tel.valid;
@@ -756,9 +762,12 @@ void OverlayWindow::threadMain() {
         static long dPresents = 0, dSkips = 0, dUnfinished = 0;
         static double dRenderSum = 0, dRenderMax = 0, dPresentSum = 0, dPresentMax = 0;
         static std::size_t dPendingMax = 0;
+        static long dIters = 0;
+        static double dPollMax = 0, dPollSum = 0, dMinimapMax = 0, dIterMax = 0;
+        const auto diagIter0 = std::chrono::steady_clock::now();
         if (!diagFile) {
             diagFile = std::fopen((m_state.baseDir / "diag-122.csv").string().c_str(), "w");
-            if (diagFile) std::fprintf(diagFile, "epoch_s,presents,skips,unfinished_frames,pending_max,render_ms_avg,render_ms_max,present_ms_avg,present_ms_max\n");
+            if (diagFile) std::fprintf(diagFile, "epoch_s,presents,skips,unfinished_frames,pending_max,render_ms_avg,render_ms_max,present_ms_avg,present_ms_max,loop_iters,poll_ms_max,poll_ms_sum,minimap_ms_max,iter_ms_max\n");
         }
         const bool ready = m_visible && m_d2dCtx && m_swapChain;
         const bool unfinished = ready && m_ui.pictureUnfinished();
@@ -794,14 +803,23 @@ void OverlayWindow::threadMain() {
         } else {
             Sleep(16);
         }
+        {
+            const double mmMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - diagMm0).count();
+            if (mmMs > dMinimapMax) dMinimapMax = mmMs;
+            ++dIters;
+            const double itMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - diagIter0).count();
+            if (itMs > dIterMax) dIterMax = itMs;
+        }
         if (diagFile && nowSec >= diagNextSec) {
             diagNextSec = nowSec + 1.0;
-            std::fprintf(diagFile, "%.0f,%ld,%ld,%ld,%zu,%.2f,%.2f,%.2f,%.2f\n",
+            std::fprintf(diagFile, "%.0f,%ld,%ld,%ld,%zu,%.2f,%.2f,%.2f,%.2f,%ld,%.2f,%.2f,%.2f,%.2f\n",
                 nowSec, dPresents, dSkips, dUnfinished, dPendingMax,
                 dPresents ? dRenderSum / dPresents : 0.0, dRenderMax,
-                dPresents ? dPresentSum / dPresents : 0.0, dPresentMax);
+                dPresents ? dPresentSum / dPresents : 0.0, dPresentMax,
+                dIters, dPollMax, dPollSum, dMinimapMax, dIterMax);
             std::fflush(diagFile);
             dPresents = dSkips = dUnfinished = 0; dRenderSum = dRenderMax = dPresentSum = dPresentMax = 0; dPendingMax = 0;
+            dIters = 0; dPollMax = dPollSum = dMinimapMax = dIterMax = 0;
         }
     }
 
