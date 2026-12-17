@@ -799,7 +799,7 @@ void OverlayWindow::threadMain() {
         if (ready && !m_redraw.needed(nowSec, m_state, tel, m_width, m_height) && !m_ui.pictureUnfinished()) {
             ++leftAsIs; ++dSkips;
             LARGE_INTEGER due{};
-            due.QuadPart = -40000;  // 4 ms
+            due.QuadPart = -500000;  // diag v5: 50 ms instead of 4 ms when the gate skips (poll throttling test)
             if (shortWait && SetWaitableTimer(shortWait, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(shortWait, 20);
             else Sleep(4);
         } else if (ready) {
