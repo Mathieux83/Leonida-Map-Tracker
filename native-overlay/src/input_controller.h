@@ -38,7 +38,7 @@ private:
 
 // Keys of the menu that go on while held; the others act once, or a held menu key closes what it opened
 inline bool repeatsWhileHeld(WPARAM vk) {
-    return vk == VK_BACK || vk == VK_UP || vk == VK_DOWN || vk == VK_OEM_4 || vk == VK_OEM_6;
+    return vk == VK_BACK || vk == VK_UP || vk == VK_DOWN || delayKeys().has(static_cast<UINT>(vk));
 }
 
 // Windows' cursor can be followed on the map: shown, and not held in one place (a port holds it in the
@@ -50,8 +50,13 @@ bool windowsCursorUsableNow();
 // cannot be followed, and the game's is off the centre, where a controller leaves it.
 bool steeredMapCursor(const NativeMapSnapshot& map, bool windowsCursorOk, float viewW, float viewH, float& x, float& y);
 
+// Fades the pins while the pointer rests on the map off them (OverlayAppState::pinFade), back when it moves
+void updatePinFade(OverlayAppState& st, double dt);
+
 class InputController {
 public:
+    static constexpr double kTourReachM = 40.0;  // a tour's stop is reached within this many metres
+    static constexpr double kTourLeftM = 90.0;   // and left behind past this many, after being reached
     using ToggleMenuFn = std::function<void(bool open)>;
 
     void setCallbacks(ToggleMenuFn onToggleMenu) {
@@ -69,6 +74,9 @@ public:
     bool draggingTracker() const { return m_dragTracker; }
     void onMouseWheel(OverlayAppState& st, float x, float y, int delta);
     void onKeyDown(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, WPARAM vk);
+    // Route key: on the map, to the marker of the card (again: the route is taken off); while playing, to the
+    // nearest marker left in the filters.
+    void performRoute(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, bool tour = false);
     void onChar(OverlayAppState& st, wchar_t ch);
 
 private:
@@ -80,6 +88,18 @@ private:
     void nudgeSyncDelay(OverlayAppState& st, int steps);
     void performQuickCollect(OverlayAppState& st);
     void performQuickTeleport(OverlayAppState& st, SharedBridge& bridge);
+    void routeTo(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, const MarkerRef& target,
+                 const char* toastKey);
+    // Each frame: the route's marker found, or the destination changed by the player.
+    void followRoute(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel);
+    // A tour of one category (onlyCat >= 0) or of the filters, from (sx, sy) in the markers' coordinates.
+    void startTour(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, double sx, double sy,
+                   MapSource onlySource, int onlyCat);
+    void goToTourStop(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel);
+    void endTour(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, const char* toastKey);
+    void followTour(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel);
+    void captureKey(OverlayAppState& st, UINT vk);
+    void endCapture(OverlayAppState& st);
 
     ToggleMenuFn m_onToggleMenu;
 
@@ -101,12 +121,14 @@ private:
     KeyPress m_prevOverlayKey;
     KeyPress m_prevCollectKey;
     KeyPress m_prevTeleportKey;
+    KeyPress m_prevRouteKey;
     KeyPress m_prevSyncMinusKey;
     KeyPress m_prevSyncPlusKey;
     KeyWays m_waysMenu;
     KeyWays m_waysOverlay;
     KeyWays m_waysCollect;
     KeyWays m_waysTeleport;
+    KeyWays m_waysRoute;
     KeyWays m_waysSync;
 };
 

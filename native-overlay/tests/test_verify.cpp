@@ -15,6 +15,7 @@
 #include <tuple>
 #include <vector>
 #include <algorithm>
+#include <memory>
 #include <atomic>
 #include <thread>
 #include "../src/game_sync.h"
@@ -23,9 +24,13 @@
 #include <sstream>
 #include "../src/app_state.h"
 #include "../src/input_controller.h"
+#include "../src/minimap_cam.h"
 #include "../src/key_conflicts.h"
 #include "../src/game_build.h"
 #include "../src/native_map_cam.h"
+#include "../src/vise_icons.h"
+#include "../src/route_plan.h"
+#include "../src/tile_manager.h"
 #include "../src/collect_notice.h"
 #include "../src/overlay_style.h"
 #include "../src/pin_sprites.h"
@@ -75,6 +80,49 @@ static void saveShot(ID2D1DeviceContext* dc, ID2D1Bitmap1* from, const std::stri
     copy->Unmap();
 }
 
+// A stand-in for VISE's game UI table: what the mod asks of it, and what it answers.
+namespace fakevise {
+std::vector<std::string> calls;
+vise_status_t spriteAnswer = VISE_OK;
+vise_status_t styleAnswer = VISE_OK;
+uint32_t next = 0x4D535052u;
+vise_status_t VISE_CALL spriteAdd(void*, const vise_gameui_map_sprite_v1* s, uint32_t* out) {
+    calls.push_back(std::string("sprite+ ") + s->name + " " + std::to_string(s->width) + "x" + std::to_string(s->height) +
+                    (s->rgba ? " rgba" : " none") + " shape" + std::to_string(s->shape));
+    if (spriteAnswer != VISE_OK) return spriteAnswer;
+    *out = next++;
+    return VISE_OK;
+}
+vise_status_t VISE_CALL spriteRemove(void*, uint32_t h) { calls.push_back("sprite- " + std::to_string(h)); return VISE_OK; }
+vise_status_t VISE_CALL styleAdd(void*, const vise_gameui_map_style_v1* s, uint32_t* out) {
+    calls.push_back(std::string("style+ ") + s->name + " sprite " + std::to_string(s->sprite));
+    if (styleAnswer != VISE_OK) return styleAnswer;
+    *out = 0x10000000u + next++;
+    return VISE_OK;
+}
+vise_status_t VISE_CALL styleRemove(void*, uint32_t h) { calls.push_back("style- " + std::to_string(h)); return VISE_OK; }
+int ctxTag = 0;
+int VISE_CALL getApi(void* out, uint32_t size) {
+    vise_gameui_api_v1 api{};
+    api.size = sizeof(api);
+    api.version = VISE_GAMEUI_API_VERSION;
+    api.available = 1;
+    api.ctx = &ctxTag;
+    api.map_sprite_add = spriteAdd;
+    api.map_sprite_remove = spriteRemove;
+    api.map_style_add = styleAdd;
+    api.map_style_remove = styleRemove;
+    std::memcpy(out, &api, std::min<size_t>(size, sizeof(api)));
+    return 1;
+}
+int VISE_CALL getOldApi(void* out, uint32_t size) {  // a core whose table ends before the map calls
+    getApi(out, size);
+    reinterpret_cast<vise_gameui_api_v1*>(out)->size = static_cast<uint32_t>(offsetof(vise_gameui_api_v1, map_style_add));
+    return 1;
+}
+int VISE_CALL getNoApi(void*, uint32_t) { return 0; }
+}  // namespace fakevise
+
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -88,6 +136,84 @@ int main(int argc, char** argv) {
         assetsDir = std::filesystem::u8path(argv[1]);
     }
     std::filesystem::path tmpIni = std::filesystem::temp_directory_path() / "leonidanativemap_test.ini";
+
+    // VISE: the mod's own icons on the game's blips (vise_icons.h, icon_pixels.h)
+    {
+        // A 4x3 atlas, each pixel's red its x and green its y; the 2x2 cell at (1, 1)
+        std::vector<uint8_t> atlas(4 * 3 * 4);
+        for (int y = 0; y < 3; ++y)
+            for (int x = 0; x < 4; ++x) {
+                uint8_t* p = &atlas[(static_cast<size_t>(y) * 4 + x) * 4];
+                p[0] = static_cast<uint8_t>(x); p[1] = static_cast<uint8_t>(y); p[2] = 7; p[3] = 255;
+            }
+        lmap::IconPixels cell;
+        CHECK(lmap::cutIconPixels(atlas, 4, 3, 1, 1, 2, 2, cell));
+        CHECK(cell.width == 2 && cell.height == 2 && cell.rgba.size() == 16);
+        CHECK(cell.rgba[0] == 1 && cell.rgba[1] == 1 && cell.rgba[4] == 2 && cell.rgba[8] == 1 && cell.rgba[9] == 2);
+        lmap::IconPixels none;
+        CHECK(!lmap::cutIconPixels(atlas, 4, 3, 3, 2, 2, 2, none));   // past the edge
+        CHECK(!lmap::cutIconPixels(atlas, 4, 3, 0, 0, 0, 2, none));   // empty
+        CHECK(!lmap::cutIconPixels(atlas, 5, 3, 0, 0, 1, 1, none));   // pixels missing
+        const std::string a = lmap::viseIconName("neon", "Safe");
+        CHECK(a == lmap::viseIconName("neon", "Safe") && a != lmap::viseIconName("neon", "Safe ") &&
+              a != lmap::viseIconName("arcade", "Safe") && a.rfind("leonida_neon_", 0) == 0 && a.size() < 64);
+
+        // No VISE: nothing is made
+        lmap::ViseMapIcons off;
+        CHECK(!off.attachTo(nullptr) && !off.ready() && off.styleFor(a, cell) == 0);
+        CHECK(!off.attachTo(fakevise::getNoApi) && !off.attachTo(fakevise::getOldApi) && !off.ready());
+
+        // VISE there: one sprite and one style per name, made once, then released style first
+        fakevise::calls.clear();
+        lmap::ViseMapIcons icons;
+        CHECK(icons.attachTo(fakevise::getApi) && icons.ready());
+        const uint32_t s1 = icons.styleFor(a, cell);
+        CHECK(s1 != 0 && icons.styleFor(a, cell) == s1 && icons.namesUsed() == 1);
+        CHECK(fakevise::calls.size() == 2 && fakevise::calls[0] == "sprite+ " + a + " 2x2 rgba shape0" &&
+              fakevise::calls[1].rfind("style+ " + a + " sprite ", 0) == 0);
+        CHECK(icons.styleFor("", cell) == 0 && icons.styleFor("x", lmap::IconPixels{}) == 0);
+        // The names are VISE's to share: no more than kMaxNames of them
+        for (int i = 0; i < lmap::ViseMapIcons::kMaxNames + 5; ++i) icons.styleFor("n" + std::to_string(i), cell);
+        CHECK(icons.namesUsed() == lmap::ViseMapIcons::kMaxNames && icons.styleFor("one more", cell) == 0);
+        fakevise::calls.clear();
+        icons.releaseAll();
+        CHECK(fakevise::calls.size() == 2u * lmap::ViseMapIcons::kMaxNames && fakevise::calls[0].rfind("style- ", 0) == 0 &&
+              fakevise::calls[1].rfind("sprite- ", 0) == 0 && icons.namesUsed() == 0);
+
+        // A refused style gives the sprite back, and the name is not asked for again
+        fakevise::calls.clear();
+        fakevise::styleAnswer = VISE_ERR_OUT_OF_MEMORY;
+        CHECK(icons.styleFor("full", cell) == 0 && !icons.lastError().empty() && icons.ready());
+        CHECK(fakevise::calls.size() == 3 && fakevise::calls[2].rfind("sprite- ", 0) == 0);
+        CHECK(icons.styleFor("full", cell) == 0 && fakevise::calls.size() == 3);
+        // Not ready yet (the game still loading): asked again next time
+        fakevise::styleAnswer = VISE_OK;
+        fakevise::spriteAnswer = VISE_ERR_UNAVAILABLE;
+        CHECK(icons.styleFor("later", cell) == 0 && icons.ready());
+        fakevise::spriteAnswer = VISE_OK;
+        CHECK(icons.styleFor("later", cell) != 0);
+        // VISE without its map surfaces: off for the session
+        fakevise::spriteAnswer = VISE_ERR_NOT_SUPPORTED;
+        CHECK(icons.styleFor("never", cell) == 0 && !icons.ready() && icons.styleFor("later", cell) == 0);
+        fakevise::spriteAnswer = VISE_OK;
+        icons.releaseAll();
+
+        // The atlases read as pixels, as the overlay cuts them
+        std::vector<uint8_t> px;
+        int w = 0, h = 0;
+        CHECK(lmap::loadPictureRgba(assetsDir / "icons" / "neon_atlas.png", px, w, h) && w > 0 && h > 0 &&
+              px.size() == static_cast<size_t>(w) * h * 4);
+        CHECK(!lmap::loadPictureRgba(assetsDir / "icons" / "no_such_atlas.png", px, w, h));
+
+        // vise_icons: on unless switched off, and kept
+        lmap::Config vc;
+        CHECK(vc.viseIcons);
+        vc.viseIcons = false;
+        CHECK(vc.save(tmpIni));
+        lmap::Config vr;
+        CHECK(vr.load(tmpIni) && !vr.viseIcons);
+    }
+    std::printf("[PASS] VISE: icons cut from the atlas, one sprite and style each, within the names, released\n");
 
     // 1. Config INI, ui_language & sync_delay_ms round-trip tests (pure KB/M, no gamepad)
     lmap::Config cfg;
@@ -149,6 +275,66 @@ int main(int argc, char** argv) {
         CHECK(again.save(tmpIni));
         lmap::Config off;
         CHECK(off.load(tmpIni) && !off.statProbe);
+    }
+    {
+        // cursor_probe (research): the levels that copy the radar's memory exist only in a research build
+        const int top = lmap::Config::kCursorProbeMax;
+#ifdef LMAP_RESEARCH
+        static_assert(lmap::Config::kCursorProbeMax == 4);
+#else
+        static_assert(lmap::Config::kCursorProbeMax == 2);
+#endif
+        const std::pair<const char*, int> levels[] = {{"0", 0}, {"1", 1}, {"2", 2}, {"3", std::min(3, top)}, {"4", top}, {"99", top}, {"-3", 0}, {"x", 0}};
+        for (const auto& [text, want] : levels) {
+            { std::ofstream f(tmpIni); f << "cursor_probe=" << text << "\n"; }
+            lmap::Config probe;
+            CHECK(probe.load(tmpIni) && probe.cursorProbe == want);
+            CHECK(probe.save(tmpIni));
+            lmap::Config again;
+            CHECK(again.load(tmpIni) && again.cursorProbe == want);
+        }
+    }
+    {
+        // The minimap's file-only settings: bounds, a malformed value, and the round trip
+        {
+            std::ofstream f(tmpIni, std::ios::binary);
+            f << "minimap_sway=0.02 -0.01\nminimap_anchor=0.4 0.8\nminimap_turn_delay_ms=-200\nminimap_icon_scale=9\n";
+        }
+        lmap::Config mm;
+        CHECK(mm.load(tmpIni) && mm.minimapTurnDelayMs == -100 && mm.minimapIconScale == 2.0f);
+        CHECK(std::fabs(mm.minimapSwayX - 0.02f) < 1e-6f && std::fabs(mm.minimapSwayY + 0.01f) < 1e-6f);
+        CHECK(std::fabs(mm.minimapAnchorX - 0.4f) < 1e-6f && std::fabs(mm.minimapAnchorY - 0.8f) < 1e-6f);
+        CHECK(mm.save(tmpIni));
+        lmap::Config mmAgain;
+        CHECK(mmAgain.load(tmpIni) && mmAgain.minimapTurnDelayMs == -100 && std::fabs(mmAgain.minimapSwayX - 0.02f) < 1e-5f &&
+              std::fabs(mmAgain.minimapAnchorY - 0.8f) < 1e-5f);
+        { std::ofstream f(tmpIni, std::ios::binary); f << "minimap_sway=left\nminimap_anchor=nan nan\n"; }
+        const lmap::Config defaults;
+        lmap::Config bad;
+        CHECK(bad.load(tmpIni) && bad.minimapSwayX == defaults.minimapSwayX && bad.minimapAnchorX == defaults.minimapAnchorX);
+        // Notepad's UTF-8 mark and UTF-16 are read; "nan" is ignored; a file with nothing known in it is kept
+        // beside it before the defaults are written; the previous settings stay in the .bak
+        CHECK(lmap::Config::textAsUtf8("\xEF\xBB\xBFsync_delay_ms=70\n") == "sync_delay_ms=70\n");
+        CHECK(lmap::Config::textAsUtf8(std::string("\xFF\xFEs\0=\0" "1\0", 8)) == "s=1");
+        {
+            std::ofstream f(tmpIni, std::ios::binary);
+            const std::u16string text = u"sync_delay_ms=65\r\nui_scale=nan\r\n";
+            f << "\xFF\xFE";
+            for (char16_t c : text) f.put(static_cast<char>(c & 0xFF)).put(static_cast<char>(c >> 8));
+        }
+        lmap::Config wide;
+        CHECK(wide.load(tmpIni) && wide.syncDelayMs == 65 && std::isfinite(wide.uiScale) && !wide.unreadable);
+        const auto unreadable = std::filesystem::path(tmpIni.wstring() + L".unreadable");
+        const auto bak = std::filesystem::path(tmpIni.wstring() + L".bak");
+        std::filesystem::remove(unreadable);
+        { std::ofstream f(tmpIni, std::ios::binary); f << "this is not a settings file\n"; }
+        lmap::Config odd;
+        CHECK(odd.load(tmpIni) && odd.unreadable && std::filesystem::exists(unreadable));
+        CHECK(odd.save(tmpIni) && std::filesystem::exists(bak));
+        lmap::Config fine;
+        CHECK(fine.load(tmpIni) && !fine.unreadable);
+        std::filesystem::remove(unreadable);
+        std::filesystem::remove(bak);
     }
     std::filesystem::remove(tmpIni);
     std::printf("[PASS] Config INI, ui_language & sync_delay_ms persistence (KB/M only)\n");
@@ -517,11 +703,13 @@ int main(int argc, char** argv) {
         CHECK(again.load(ini) && !again.setupDone && again.updateCheck == -1);  // left before the end: offered again
         again.setupDone = true;
         again.updateCheck = 1;
+        again.minimapAsked = true;
         again.save(ini);
         lmap::Config kept;
-        CHECK(kept.load(ini) && kept.setupDone && kept.updateCheck == 1);
+        CHECK(kept.load(ini) && kept.setupDone && kept.updateCheck == 1 && kept.minimapAsked);
         { std::ofstream old(ini, std::ios::trunc); old << "[overlay]\nui_language=fr\n"; }
         CHECK(before.load(ini) && before.setupDone && before.updateCheck == -1);
+        CHECK(!before.minimapAsked);  // the minimap's pages, once
         std::filesystem::remove(ini);
         std::printf("[PASS] Setup guide: new installation told from an older one\n");
     }
@@ -769,15 +957,49 @@ int main(int argc, char** argv) {
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             under[i] = WindowFromPoint(POINT{20, 20});
         }
-        const HWND gameWnd = game;
         DestroyWindow(overlay);
+        // Copy mode (Wine): the picture given by UpdateLayeredWindow, its backdrop black at alpha 1 with the menu open
+        HWND copied = CreateWindowExW(lmap::overlayExStyle(false, true), wc.lpszClassName, L"", WS_POPUP,
+                                      0, 0, 40, 40, nullptr, nullptr, wc.hInstance, nullptr);
+        HWND underCopied[2] = {};
+        {
+            BITMAPINFO bi{};
+            bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+            bi.bmiHeader.biWidth = 40;
+            bi.bmiHeader.biHeight = -40;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            HDC dc = CreateCompatibleDC(nullptr);
+            void* bits = nullptr;
+            HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+            HGDIOBJ old = SelectObject(dc, bmp);
+            for (int i = 0; i < 2; ++i) {
+                const bool open = i == 1;
+                std::fill_n(static_cast<uint32_t*>(bits), 40 * 40, open ? 0x01000000u : 0u);
+                lmap::applyOverlayStyle(copied, open, true);
+                POINT from{0, 0};
+                SIZE size{40, 40};
+                BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+                CHECK(UpdateLayeredWindow(copied, nullptr, nullptr, &size, dc, &from, 0, &blend, ULW_ALPHA));
+                ShowWindow(copied, SW_SHOWNOACTIVATE);
+                SetWindowPos(copied, HWND_TOPMOST, 0, 0, 0, 0,
+                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+                underCopied[i] = WindowFromPoint(POINT{20, 20});
+            }
+            SelectObject(dc, old);
+            DeleteObject(bmp);
+            DeleteDC(dc);
+        }
+        DestroyWindow(copied);
+        const HWND gameWnd = game;
         PostMessageW(gameWnd, WM_APP, 0, 0);
         gameThread.join();
         CHECK(gameWnd && overlay);
         CHECK(under[1] == overlay && under[3] == overlay);  // menu open: its list scrolls
         CHECK(under[0] == gameWnd && under[2] == gameWnd);  // menu closed: the map zooms
+        CHECK(copied && underCopied[0] == gameWnd && underCopied[1] == copied);
     }
-    std::printf("[PASS] Overlay window: the mouse wheel goes to the game, to the menu while it is open\n");
+    std::printf("[PASS] Overlay window: the mouse wheel goes to the game, to the menu while it is open (copy mode too)\n");
 
     // 4. Load Gamersky + MapGenie datasets
     lmap::OverlayAppState st;
@@ -787,6 +1009,324 @@ int main(int argc, char** argv) {
     CHECK(st.data.loadAll(assetsDir));
     CHECK(st.data.gamersky.markers.size() > 4000);
     CHECK(st.data.mapgenie.markers.size() > 4000);
+    {
+        // Routes: the key while playing goes to the nearest marker left in the filters; found, on to the next of its
+        // category; a destination of the player's own ends it; without the game's functions, only a message
+        auto& ds = st.data.datasetFor(st.cfg.source == lmap::MapSource::Gamersky ? lmap::MapSource::Gamersky
+                                                                                   : lmap::MapSource::MapGenie);
+        int first = -1;
+        for (int i = 0; i < static_cast<int>(ds.markers.size()) && first < 0; ++i) {
+            const auto& m = ds.markers[i];
+            if (m.catIndex < 0 || m.collectedCached || !ds.categories[m.catIndex].enabled) continue;
+            int sameCat = 0;
+            for (const auto& o : ds.markers) sameCat += o.catIndex == m.catIndex && !o.collectedCached;
+            if (sameCat >= 3) first = i;
+        }
+        CHECK(first >= 0);
+        const lmap::MarkerRef firstRef{ds.source, first};
+        const auto& m0 = ds.markers[first];
+        double d = -1.0;
+        CHECK(st.data.nearestUncollectedRef(st.cfg.source, m0.wx, m0.wy, ds.source, m0.catIndex, {}, &d) == firstRef && d == 0.0);
+        const lmap::MarkerRef other = st.data.nearestUncollectedRef(st.cfg.source, m0.wx, m0.wy, ds.source, m0.catIndex, firstRef);
+        CHECK(other.valid() && other != firstRef && ds.markers[other.index].catIndex == m0.catIndex);
+
+        const bool savedMap = st.nativeMap.active, savedMenu = st.menuOpen;
+        st.nativeMap.active = false;
+        st.menuOpen = false;
+        lmap::SharedBridge rb;
+        lmap::InputController ri;
+        lmap::PlayerTelemetry pt{};
+        pt.valid = true;
+        pt.wx = m0.wx + st.cfg.offsetWx;
+        pt.wy = m0.wy + st.cfg.offsetWy;
+        lmap::RouteRequest req;
+        ri.performRoute(st, rb, pt);  // the game's functions not there: nothing asked of it
+        CHECK(!rb.takeRoute(req) && !st.routeMarker.valid());
+        rb.routesAvailable = true;
+        rb.routeKeyRequested = true;  // through ViceHook, map closed: ignored (under VISE it comes late, after the map)
+        ri.updateFrame(st, rb, pt, nullptr, 96.0f, 0.016);
+        CHECK(!rb.takeRoute(req) && !st.routeMarker.valid());
+        ri.performRoute(st, rb, pt);  // the key read by the overlay while playing
+        CHECK(rb.takeRoute(req) && !req.clear && st.routeMarker.valid());
+        const lmap::MarkerRef routed = st.routeMarker;
+        CHECK(ds.markers[routed.index].catIndex >= 0 && std::hypot(req.wx - pt.wx, req.wy - pt.wy) < 1.0);
+        // Found: on to the nearest one left of the same category
+        pt.waypointActive = true;
+        pt.waypointWx = req.wx;
+        pt.waypointWy = req.wy;
+        const int routedCat = ds.markers[routed.index].catIndex;
+        ds.markers[routed.index].collectedCached = true;
+        ri.updateFrame(st, rb, pt, nullptr, 96.0f, 2.5);
+        CHECK(rb.takeRoute(req) && !req.clear && st.routeMarker.valid() && st.routeMarker != routed &&
+              ds.markers[st.routeMarker.index].catIndex == routedCat);
+        // A destination of the player's own somewhere else: the mod's route ends, nothing is asked
+        pt.waypointWx = req.wx + 500.0;
+        ri.updateFrame(st, rb, pt, nullptr, 96.0f, 2.5);
+        CHECK(!st.routeMarker.valid() && !rb.takeRoute(req));
+        ds.markers[routed.index].collectedCached = false;
+        st.nativeMap.active = savedMap;
+        st.menuOpen = savedMenu;
+        // route_key and route_next are kept
+        lmap::Config rc;
+        CHECK(rc.routeKey == 'U' && rc.routeNext && rc.key(lmap::KeyAction::Route) == 'U');
+        rc.setKey(lmap::KeyAction::Route, 'Y');
+        rc.routeNext = false;
+        CHECK(rc.save(tmpIni));
+        lmap::Config rr;
+        CHECK(rr.load(tmpIni) && rr.routeKey == 'Y' && !rr.routeNext);
+    }
+    std::printf("[PASS] Routes: the nearest one left, the next of its category once found, the player's own destination respected\n");
+    {
+        // Tours: the nearest points, in an order with no needless back and forth
+        std::vector<lmap::TourPoint> line;
+        for (int i = 0; i < 8; ++i) line.push_back({static_cast<double>((i * 5) % 8) * 100.0, 0.0, i});  // shuffled
+        auto order = lmap::planTour(line, -50.0, 0.0, 5);
+        CHECK(order.size() == 5);
+        for (size_t i = 0; i < order.size(); ++i) CHECK(order[i].x == static_cast<double>(i) * 100.0);  // 0..400 in a row
+        // A zigzag the greedy walk would cross is untangled: never longer than the greedy one
+        std::vector<lmap::TourPoint> square = {{0, 0, 0}, {100, 100, 1}, {100, 0, 2}, {0, 100, 3}, {50, 210, 4}};
+        auto sq = lmap::planTour(square, -10.0, -10.0, 5);
+        double best = 1e18;  // every order of the five
+        std::vector<lmap::TourPoint> perm = square;
+        std::sort(perm.begin(), perm.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+        do best = std::min(best, lmap::tourLength(perm, -10.0, -10.0));
+        while (std::next_permutation(perm.begin(), perm.end(), [](const auto& a, const auto& b) { return a.id < b.id; }));
+        CHECK(sq.size() == 5 && lmap::tourLength(sq, -10.0, -10.0) <= best + 1.0);
+        CHECK(lmap::planTour({}, 0.0, 0.0, 5).empty() && lmap::planTour(line, 0.0, 0.0, 0).empty());
+
+        // A tour of the filters while playing: stop after stop, reached then left behind, or found
+        const bool savedMap = st.nativeMap.active, savedMenu = st.menuOpen;
+        st.nativeMap.active = false;
+        st.menuOpen = false;
+        lmap::SharedBridge tb;
+        tb.routesAvailable = true;
+        lmap::InputController ti;
+        auto& ds = st.data.datasetFor(st.cfg.source == lmap::MapSource::Gamersky ? lmap::MapSource::Gamersky
+                                                                                   : lmap::MapSource::MapGenie);
+        const lmap::Marker* any = nullptr;
+        for (const auto& m : ds.markers) if (m.catIndex >= 0 && !m.collectedCached && ds.categories[m.catIndex].enabled) { any = &m; break; }
+        CHECK(any != nullptr);
+        lmap::PlayerTelemetry pt{};
+        pt.valid = true;
+        pt.wx = any->wx + st.cfg.offsetWx;
+        pt.wy = any->wy + st.cfg.offsetWy;
+        st.cfg.tourLength = 5;
+        ti.performRoute(st, tb, pt, true);
+        lmap::RouteRequest req;
+        CHECK(st.tourActive() && st.tourStops.size() == 5 && st.tourIndex == 0 && tb.takeRoute(req) && !req.clear);
+        auto step = [&](double x, double y) {  // the player somewhere, a few seconds later
+            pt.wx = x;
+            pt.wy = y;
+            pt.waypointActive = true;
+            pt.waypointWx = st.routeWx;
+            pt.waypointWy = st.routeWy;
+            ti.updateFrame(st, tb, pt, nullptr, 96.0f, 2.5);
+        };
+        // The nearest stop left from where the player is (not the order planned at the start)
+        auto nearestLeft = [&](double x, double y) {
+            lmap::MarkerRef best;
+            double bestD = -1.0;
+            for (size_t i = st.tourIndex; i < st.tourStops.size(); ++i) {
+                const auto& c = ds.markers[st.tourStops[i].index];
+                if (c.collectedCached) continue;
+                const double d = std::hypot(c.wx + st.cfg.offsetWx - x, c.wy + st.cfg.offsetWy - y);
+                if (bestD < 0.0 || d < bestD) { best = st.tourStops[i]; bestD = d; }
+            }
+            return best;
+        };
+        CHECK(st.routeMarker == st.tourStops[0]);
+        // At stop 1, then 200 m from it: on to the nearest stop left from there
+        step(st.routeWx, st.routeWy);
+        CHECK(st.tourIndex == 0 && st.tourReached && !tb.takeRoute(req));
+        const double s1x = st.routeWx, s1y = st.routeWy;
+        st.tourIndex = 1;  // what nearestLeft looks at: the stops after the first
+        const lmap::MarkerRef expected = nearestLeft(s1x + 200.0, s1y);
+        st.tourIndex = 0;
+        step(s1x + 200.0, s1y);
+        CHECK(st.tourIndex == 1 && !st.tourReached && tb.takeRoute(req) && st.routeMarker == expected);
+        // The stop routed to found where it is, and the next one in the list found meanwhile: both skipped
+        const lmap::MarkerRef a = st.tourStops[1], b = st.tourStops[2];
+        ds.markers[a.index].collectedCached = true;
+        ds.markers[b.index].collectedCached = true;
+        step(pt.wx, pt.wy);
+        CHECK(st.tourIndex == 3 && tb.takeRoute(req) && st.routeMarker != a && st.routeMarker != b &&
+              !ds.markers[st.routeMarker.index].collectedCached);
+        ds.markers[a.index].collectedCached = false;
+        ds.markers[b.index].collectedCached = false;
+        // The last ones found: the tour ends and the game's destination is taken off
+        const lmap::MarkerRef c3 = st.tourStops[3], c4 = st.tourStops[4];
+        ds.markers[c3.index].collectedCached = true;
+        ds.markers[c4.index].collectedCached = true;
+        step(pt.wx, pt.wy);
+        CHECK(!st.tourActive() && !st.routeMarker.valid() && tb.takeRoute(req) && req.clear);
+        ds.markers[c3.index].collectedCached = false;
+        ds.markers[c4.index].collectedCached = false;
+        // A destination of the player's own ends a tour too
+        pt.wx = any->wx + st.cfg.offsetWx;
+        pt.wy = any->wy + st.cfg.offsetWy;
+        pt.waypointActive = false;
+        ti.performRoute(st, tb, pt, true);
+        CHECK(st.tourActive() && tb.takeRoute(req));
+        pt.waypointActive = true;
+        pt.waypointWx = st.routeWx + 400.0;
+        pt.waypointWy = st.routeWy;
+        ti.updateFrame(st, tb, pt, nullptr, 96.0f, 2.5);
+        CHECK(!st.tourActive() && !tb.takeRoute(req));
+        st.cfg.tourLength = 10;
+        st.nativeMap.active = savedMap;
+        st.menuOpen = savedMenu;
+        lmap::Config tc;
+        CHECK(tc.tourLength == 10);
+        tc.tourLength = 7;
+        CHECK(tc.save(tmpIni));
+        lmap::Config tr2;
+        CHECK(tr2.load(tmpIni) && tr2.tourLength == 7);
+    }
+    std::printf("[PASS] Tours: nearest stops in a sensible order, on when reached and left or found, ended by the player\n");
+    {
+        // The pins fade while the pointer rests off them (the game's card is read there), back when it moves
+        auto restOwned = std::make_unique<lmap::OverlayAppState>();  // too large for the stack
+        auto& rest = *restOwned;
+        rest.nativeMap = snap;
+        auto run = [&](double sec) { for (double t = 0.0; t < sec; t += 0.05) lmap::updatePinFade(rest, 0.05); };
+        run(0.8);
+        CHECK(rest.pinFade == 1.0f);  // not yet: one second by default
+        run(0.8);
+        CHECK(rest.pinFade == lmap::OverlayAppState::kPinRestAlpha);
+        rest.mouseX += 40.0f;
+        run(0.2);
+        CHECK(rest.pinFade == 1.0f);  // the pointer moved
+        rest.hoveredMarker = {lmap::MapSource::MapGenie, 3};
+        run(2.0);
+        CHECK(rest.pinFade == 1.0f);  // on a pin of the mod: its own card is read
+        rest.hoveredMarker = {};
+        run(2.0);
+        CHECK(rest.pinFade < 1.0f);
+        rest.nativeMap.camZoom += 0.05f;
+        run(0.2);
+        CHECK(rest.pinFade == 1.0f);  // the map zoomed
+        rest.cfg.pinRestSec = 0.0f;
+        run(3.0);
+        CHECK(rest.pinFade == 1.0f);  // turned off in the settings
+    }
+    std::printf("[PASS] Pins fade while the pointer rests off them, back when it or the map moves\n");
+    {
+        // Minimap camera: projection across the radar's frame, and nothing read without a checked build
+        lmap::MinimapSnapshot radar;
+        radar.vpW = 994.0f;
+        radar.vpH = 624.0f;
+        radar.fullComposite.c[0][0] = 1.0f;  // world x, y -> target pixels, w = 1
+        radar.fullComposite.c[1][1] = 1.0f;
+        radar.fullComposite.c[3][3] = 1.0f;
+        float rx = 0.0f, ry = 0.0f;
+        CHECK(!radar.projectWorldToNorm(497.0, 312.0, 0.0, rx, ry));  // not active
+        radar.active = true;
+        CHECK(radar.projectWorldToNorm(497.0, 312.0, 0.0, rx, ry) && std::fabs(rx - 0.5f) < 1e-4f && std::fabs(ry - 0.5f) < 1e-4f);
+        radar.hasCrop = true;  // only the cropped part is in the HUD frame
+        radar.cropX = 247.0f;
+        radar.cropY = 112.0f;
+        radar.cropW = 500.0f;
+        radar.cropH = 400.0f;
+        CHECK(radar.projectWorldToNorm(497.0, 312.0, 0.0, rx, ry) && std::fabs(rx - 0.5f) < 1e-4f && std::fabs(ry - 0.5f) < 1e-4f);
+        CHECK(radar.projectWorldToNorm(247.0, 112.0, 0.0, rx, ry) && std::fabs(rx) < 1e-4f && std::fabs(ry) < 1e-4f);
+        radar.zScale = 0.5f;
+        CHECK(radar.projZ(10.0) == 5.0);
+        lmap::MinimapCamReader reader;
+        reader.init(0, false);
+        lmap::MinimapSnapshot read;
+        read.active = true;
+        CHECK(!reader.poll(0.0, 0.0, 0.0, read) && !read.active);
+
+        // Drawn as the game shows it, minimap_delay_ms after it was read (the icons slid ahead of the map)
+        lmap::MinimapDelayBuffer delayed;
+        lmap::MinimapSnapshot out;
+        CHECK(!delayed.sample(1.0, 40, out));  // nothing read yet
+        radar.hasCrop = false;
+        radar.fullComposite.c[3][0] = 0.0f;
+        delayed.push(1.00, radar, 0.0, 0.0);
+        radar.fullComposite.c[3][0] = 10.0f;
+        delayed.push(1.10, radar, 10.0, 4.0);
+        CHECK(delayed.sample(1.14, 40, out) && std::fabs(out.fullComposite.c[3][0] - 10.0f) < 1e-4f);
+        CHECK(delayed.sample(1.09, 40, out) && std::fabs(out.fullComposite.c[3][0] - 5.0f) < 1e-3f);  // in between
+        CHECK(delayed.sample(1.02, 40, out) && std::fabs(out.fullComposite.c[3][0]) < 1e-4f);         // oldest kept
+        CHECK(delayed.sample(1.09, 0, out) && std::fabs(out.fullComposite.c[3][0] - 10.0f) < 1e-4f);  // no delay
+        CHECK(out.active && out.vpW == 994.0f);
+        // The turn and the move have their own delays: where the player was delayMs ago, from the last read
+        double shx = 0.0, shy = 0.0;
+        CHECK(delayed.playerShift(1.10, 50, shx, shy) && std::fabs(shx - 5.0) < 1e-6 && std::fabs(shy - 2.0) < 1e-6);
+        CHECK(delayed.playerShift(1.20, 40, shx, shy) && shx == 0.0 && shy == 0.0);  // still for longer than the delay
+        CHECK(delayed.playerShift(1.10, 0, shx, shy) && shx == 0.0 && shy == 0.0);
+        CHECK(delayed.playerShift(1.15, 100, shx, shy, 50) && std::fabs(shx - 5.0) < 1e-6);  // from the turn's time
+        for (int i = 0; i < 1000; ++i) delayed.push(2.0 + i * 0.004, radar, 0.0, 0.0);
+        CHECK(delayed.size() < 200);  // only the last half second is kept
+        delayed.clear();
+        CHECK(!delayed.sample(5.0, 40, out));
+
+        // The turn ahead of the last read (a negative delay): the last change of the camera carried on
+        radar.fullComposite.c[3][0] = 0.0f;
+        delayed.push(1.00, radar, 0.0, 0.0);
+        delayed.push(1.05, radar, 0.0, 0.0);  // the same camera, read again
+        radar.fullComposite.c[3][0] = 10.0f;
+        delayed.push(1.10, radar, 10.0, 0.0);
+        delayed.push(1.12, radar, 10.0, 0.0);
+        CHECK(delayed.sample(1.12, -20, out) && std::fabs(out.fullComposite.c[3][0] - 14.0f) < 1e-3f);
+        double ax = 0.0, ay = 0.0;
+        CHECK(delayed.playerAt(1.12, -20, ax, ay) && std::fabs(ax - 14.0) < 1e-6);
+        CHECK(delayed.sample(2.00, -20, out) && out.fullComposite.c[3][0] == 10.0f);  // still for long: nothing carried on
+        CHECK(delayed.playerAt(1.12, 120, ax, ay) && std::fabs(ax) < 1e-6);
+        delayed.clear();
+
+        // Around the player's arrow: the player at the anchor, the rest at the radar's scale
+        lmap::MinimapSnapshot anchored;
+        anchored.active = true;
+        anchored.vpW = 994.0f;
+        anchored.vpH = 624.0f;
+        anchored.fullComposite.c[0][0] = 1.0f;
+        anchored.fullComposite.c[1][1] = 1.0f;
+        anchored.fullComposite.c[3][0] = 500.0f;  // the player (0, 0) a little right of the target's middle
+        anchored.fullComposite.c[3][1] = 300.0f;
+        anchored.fullComposite.c[3][3] = 1.0f;
+        anchored.hasPlayer = true;
+        float fx = 0.0f, fy = 0.0f;
+        CHECK(anchored.projectToFrame(0.0, 0.0, 0.0, 0.5f, 0.75f, 0.8f, 0.8f, 0.1f, 0.1f, fx, fy));
+        CHECK(std::fabs(fx - 0.5f) < 1e-4f && std::fabs(fy - 0.75f) < 1e-4f);
+        CHECK(anchored.projectToFrame(0.8 * 994.0 * 0.5, 0.0, 0.0, 0.5f, 0.75f, 0.8f, 0.8f, 0.1f, 0.1f, fx, fy));
+        CHECK(std::fabs(fx - 1.0f) < 1e-4f && std::fabs(fy - 0.75f) < 1e-4f);  // half the span right: the frame's edge
+        anchored.hasPlayer = false;  // no player read: the fixed part of the target
+        CHECK(anchored.projectToFrame(0.0, 0.0, 0.0, 0.5f, 0.75f, 0.8f, 0.8f, 0.1f, 0.1f, fx, fy));
+        CHECK(std::fabs(fx - (500.0f / 994.0f - 0.1f) / 0.8f) < 1e-4f);
+    }
+    {
+        // The game's HUD moves the minimap with the "look left/right" control, and back: the frame follows
+        lmap::MinimapHudSway sway;
+        float hx = 1.0f, hy = 1.0f;
+        double t = 10.0;
+        for (int i = 0; i < 30; ++i, t += 1.0 / 60.0) sway.update(t, 0.0f, -0.0188f, 0.007f, hx, hy);
+        CHECK(hx == 0.0f && hy == 0.0f);  // not turning: where it rests
+        for (int i = 0; i < 30; ++i, t += 1.0 / 60.0) sway.update(t, 1.0f, -0.0188f, 0.007f, hx, hy);
+        CHECK(std::fabs(hx + 0.0188f) < 2e-4f && std::fabs(hy - 0.007f) < 1e-4f);  // a full turn right
+        sway.update(t, 0.5f, -0.0188f, 0.007f, hx, hy);
+        t += 1.0 / 60.0;
+        CHECK(hx < -0.009f && hx > -0.0188f);  // eased, not jumping
+        for (int i = 0; i < 30; ++i, t += 1.0 / 60.0) sway.update(t, -0.5f, -0.0188f, 0.007f, hx, hy);
+        CHECK(std::fabs(hx - 0.0094f) < 5e-4f && hy < 0.0f);  // half a turn left
+        // The camera let go: back to rest within a second and a half, exactly, and still from then on (each
+        // step of a glide that never ends had the overlay drawn again)
+        for (int i = 0; i < 90; ++i, t += 1.0 / 60.0) sway.update(t, 0.0f, -0.0188f, 0.007f, hx, hy);
+        CHECK(hx == 0.0f && hy == 0.0f);
+        for (int i = 0; i < 60; ++i, t += 1.0 / 60.0) sway.update(t, 1.0f, -0.0188f, 0.007f, hx, hy);
+        const float fullX = hx, fullY = hy;
+        CHECK(fullX == -0.0188f && fullY == 0.007f);  // a turn held: arrived too
+        for (int i = 0; i < 10; ++i, t += 1.0 / 60.0) {
+            sway.update(t, 1.0f, -0.0188f, 0.007f, hx, hy);
+            CHECK(hx == fullX && hy == fullY);
+        }
+        sway.update(t, std::nanf(""), -0.0188f, 0.007f, hx, hy);
+        CHECK(std::isfinite(hx));
+        sway.update(t, 1.0f, 0.0f, 0.0f, hx, hy);
+        CHECK(hx == 0.0f && hy == 0.0f);  // turned off in the .ini
+    }
+    std::printf("[PASS] Minimap camera: projection across the radar's frame, nothing read without a checked build\n");
     {
         // Filters kept between sessions (filters.txt next to progress.json), by group and category name
         CHECK(st.data.filtersPath == assetsDir / "filters.txt");
@@ -858,6 +1398,14 @@ int main(int argc, char** argv) {
         CHECK(st.data.loadFilters(tmpFilters));
         for (size_t i = 0; i < mg.categories.size(); ++i) {
             CHECK(mg.categories[i].enabled == (static_cast<int>(i) == onIdx ? false : static_cast<bool>(preset[i])));
+        }
+        {
+            // A category not loaded this time (data file held at launch) keeps its line at the next save
+            CHECK(st.data.saveFilters(tmpFilters));
+            std::ifstream f(tmpFilters, std::ios::binary);
+            const std::string saved((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            CHECK(saved.find("mapgenie\t1\tNo such group\tNo such category\n") != std::string::npos);
+            CHECK(saved.find("broken line") == std::string::npos);
         }
         std::filesystem::remove(tmpFilters);
         // The rest of the checks run on the default filters, whatever the installed filters.txt holds
@@ -1004,6 +1552,24 @@ int main(int argc, char** argv) {
         CHECK(st.data.applyMarkerLanguage(dataDir, "ru"));
         CHECK(otis->displayTitle() == L"Otis Adams - Teal");
         for (const auto& g : st.data.mapgenie.groups) CHECK(!g.wnameLocal.empty());
+        // Gamersky's texts come from their own part of the file: an id of both sources is never mixed up
+        {
+            const auto dir = std::filesystem::temp_directory_path() / "leonida_marker_texts";
+            std::filesystem::create_directories(dir);
+            auto& gs = st.data.gamersky;
+            CHECK(!gs.markers.empty() && !gs.categories.empty() && !gs.groups.empty());
+            const std::string first = std::to_string(gs.markers.front().id);
+            { std::ofstream f(dir / "markers.xx.json", std::ios::binary);
+              f << "{\"gamersky\":{\"groups\":{\"" << gs.groups.front().name << "\":\"Group\"},\"categories\":{\""
+                << gs.categories.front().name << "\":\"Category\"},\"markers\":{\"" << first << "\":{\"title\":\"Title\",\"desc\":\"Text\"}}}}"; }
+            CHECK(st.data.applyMarkerLanguage(dir, "xx"));
+            CHECK(gs.markers.front().displayTitle() == L"Title" && gs.markers.front().displayDescription() == L"Text");
+            CHECK(gs.groups.front().displayName() == L"Group" && gs.categories.front().displayName() == L"Category");
+            for (const auto& marker : st.data.mapgenie.markers) CHECK(marker.wtitleLocal.empty());
+            CHECK(!st.data.applyMarkerLanguage(dir, "en"));
+            CHECK(gs.markers.front().wtitleLocal.empty() && gs.groups.front().wnameLocal.empty() && gs.categories.front().wnameLocal.empty());
+            std::filesystem::remove_all(dir);
+        }
         // Every id of every markers.<code>.json exists in mapgenie.json
         {
             std::unordered_set<std::string> ids;
@@ -1691,6 +2257,52 @@ int main(int argc, char** argv) {
         fs::remove(file);
         CHECK(again.load(file, 0) == Load::Absent && again.collected.empty());
 
+        // The file gone but its backup there (antivirus, sync): the backup is the progress again, and the
+        // next saves do not replace it with a nearly empty one. An empty or unreadable backup: a new player
+        put(bak, good);
+        CHECK(again.load(file, 0) == Load::Restored && again.collected.size() == 301 && get(bak) == good);
+        CHECK(full.load(file, 0) == Load::Read && full.collected == again.collected);
+        again.collected.insert("mg:5");
+        CHECK(again.save(file));
+        again.collected.insert("mg:6");
+        CHECK(again.save(file) && full.load(bak, 0) == Load::Read && full.collected.size() == 302);
+        fs::remove(file);
+        put(bak, good.substr(0, 1000));
+        CHECK(again.load(file, 0) == Load::Restored && again.collected.size() > 60 && again.collected.size() < 90);
+        for (const char* text : {"", "{\"collected\":[]}", "\x01\x02"}) {
+            fs::remove(file);
+            put(bak, text);
+            CHECK(again.load(file, 0) == Load::Absent && again.collected.empty() && !fs::exists(file));
+        }
+        fs::remove(bak);
+
+        // Dated copies: one a day, the first of the day stays, the five last days kept, other files left alone
+        {
+            const auto backups = dir / "backups";
+            auto copies = [&] {
+                std::vector<std::string> names;
+                std::error_code none;
+                for (fs::directory_iterator it(backups, none), end; !none && it != end; it.increment(none)) names.push_back(it->path().filename().string());
+                std::sort(names.begin(), names.end());
+                return names;
+            };
+            CHECK(!lmap::ProgressStore::keepDatedCopy(file, "20261219") && copies().empty());  // no progress: no copy
+            put(file, good);
+            CHECK(!lmap::ProgressStore::keepDatedCopy(file, "2026-12-19") && !lmap::ProgressStore::keepDatedCopy(file, "../../x") && copies().empty());
+            CHECK(lmap::ProgressStore::keepDatedCopy(file, "20261219") && get(backups / "progress-20261219.json") == good);
+            put(file, "{\"collected\":[\"mg:1\"]}");
+            CHECK(!lmap::ProgressStore::keepDatedCopy(file, "20261219") && get(backups / "progress-20261219.json") == good);
+            put(backups / "mine.json", "x");
+            put(backups / "progress-old.json", "x");
+            for (const char* day : {"20261220", "20261221", "20261222", "20261223", "20270101"}) CHECK(lmap::ProgressStore::keepDatedCopy(file, day));
+            CHECK((copies() == std::vector<std::string>{"mine.json", "progress-20261220.json", "progress-20261221.json", "progress-20261222.json",
+                                                         "progress-20261223.json", "progress-20270101.json", "progress-old.json"}));
+            CHECK(get(backups / "progress-20270101.json") == "{\"collected\":[\"mg:1\"]}" && get(file) == "{\"collected\":[\"mg:1\"]}");
+            CHECK(lmap::ProgressStore::today().size() == 8);
+            fs::remove_all(backups);
+            fs::remove(file);
+        }
+
         // Settings held at the start: neither read nor replaced with the defaults
         {
             const auto ini = dir / "test.ini";
@@ -1745,6 +2357,10 @@ int main(int argc, char** argv) {
             store.progressNotice = Notice::None;
             for (int i = 0; i < 4; ++i) store.retryProgressSave();
             CHECK(store.progressNotice == Notice::None);
+            // A file gone and taken back from its copy is not told as a damaged one
+            CHECK(std::string(lmap::MapDataStore::progressNoticeKey(Notice::Restored)) == "progress_file.restored");
+            CHECK(std::string(lmap::MapDataStore::progressNoticeKey(Notice::Recovered)) == "progress_file.recovered");
+            CHECK(lmap::MapDataStore::progressNoticeKey(Notice::None) == nullptr);
         }
         fs::remove_all(dir);
         std::printf("[PASS] Progress file: damaged, cut, held or protected, nothing lost\n");
@@ -1954,6 +2570,203 @@ int main(int argc, char** argv) {
             CHECK(!many.waiting() && many.cachedCount() == 0);
         }
 
+        // The mod's own icons (data/arcade_icons.txt, icons/arcade_atlas.png)
+        {
+            auto& mg = st.data.mapgenie;
+            auto catOf = [&](int id) { return &mg.categories[mg.catIdToIndex.at(id)]; };
+            lmap::Category* books = catOf(29120);
+            lmap::Category* trains = catOf(29038);
+            const lmap::IconRect trainRect = trains->ownRect;
+            trains->ownRect = {};  // as a category added by its source, not drawn yet
+            CHECK(icons.ownAtlas() != nullptr);
+            CHECK(books->ownRect.valid() && !trains->ownRect.valid());
+            CHECK(icons.art(lmap::MapSource::MapGenie, books).own &&
+                  icons.art(lmap::MapSource::MapGenie, books).atlas == icons.ownAtlas());
+            CHECK(!icons.art(lmap::MapSource::MapGenie, trains).own &&
+                  icons.art(lmap::MapSource::MapGenie, trains).atlas == icons.mapgenieAtlas());
+            CHECK(icons.art(lmap::MapSource::Gamersky, nullptr).atlas == icons.gamerskyAtlas());
+            trains->ownRect = trainRect;
+            int served = 0;
+            const auto atlasSize = icons.ownAtlas()->GetPixelSize();
+            for (const auto* ds : {&st.data.gamersky, &st.data.mapgenie}) {
+                for (const auto& c : ds->categories) {
+                    if (!c.ownRect.valid()) continue;
+                    ++served;
+                    CHECK(static_cast<UINT>(c.ownRect.x + c.ownRect.w) <= atlasSize.width &&
+                          static_cast<UINT>(c.ownRect.y + c.ownRect.h) <= atlasSize.height);
+                }
+            }
+            CHECK(served == static_cast<int>(st.data.gamersky.categories.size() + st.data.mapgenie.categories.size()));  // every one
+
+            // A place outside the picture, a damaged table, no table or no picture: the source's icon
+            const lmap::IconRect good = books->ownRect;
+            books->ownRect = {static_cast<int>(atlasSize.width) - 10, 0, 160, 160};
+            CHECK(!icons.art(lmap::MapSource::MapGenie, books).own);
+            books->ownRect = {2147483000, 0, 2147483000, 160};
+            CHECK(!icons.art(lmap::MapSource::MapGenie, books).own);
+            books->ownRect = good;
+            const auto table = std::filesystem::temp_directory_path() / "leonida_own_icons.txt";
+            {
+                std::ofstream f(table, std::ios::trunc);
+                f << "# note\n\nmg 29120 1 2 3 4\r\nmg 29120 1 2\nmg abc 1 2 3 4\nxx 29120 5 5 5 5\nmg 1 1 2 3 4\n"
+                     "mg 29120 -8 0 9 9\nmg 29120 0 0 0 9\n\xff\xfe\n";
+            }
+            CHECK(st.data.loadOwnIcons(table) == 1 && books->ownRect.x == 1 && books->ownRect.h == 4);
+            std::filesystem::remove(table);
+            CHECK(st.data.loadOwnIcons(table) == 0);
+            CHECK(st.data.loadOwnIcons(assetsDir / "data" / "arcade_icons.txt") == served && books->ownRect.x == good.x);
+            lmap::IconAtlasManager none;
+            CHECK(!none.init(std::filesystem::temp_directory_path() / "leonida_no_such_folder", d2dCtx.Get()));
+            CHECK(!none.art(lmap::MapSource::MapGenie, books).own && none.art(lmap::MapSource::MapGenie, books).atlas == nullptr);
+
+            // Every style has the same layout; the choice is kept in the .ini, an unknown one changes nothing
+            ID2D1Bitmap* styles[lmap::Config::kIconAtlases] = {};
+            for (int i = 0; i < lmap::Config::kIconAtlases; ++i) {
+                icons.setAtlas(i);
+                styles[i] = icons.ownAtlas();
+                CHECK(styles[i] != nullptr && styles[i]->GetPixelSize().width == atlasSize.width &&
+                      styles[i]->GetPixelSize().height == atlasSize.height);
+                CHECK(icons.art(lmap::MapSource::MapGenie, books).atlas == styles[i]);
+            }
+            CHECK(styles[0] != styles[1] && styles[1] != styles[2] && styles[0] != styles[2] && styles[3] != styles[0]);
+            CHECK(styles[4] != styles[5] && styles[4] != styles[3] && styles[5] != styles[3]);
+            icons.setAtlas(0);
+            {
+                const auto ini = std::filesystem::temp_directory_path() / "leonida_icon_style.ini";
+                for (int i = 0; i < lmap::Config::kIconStyles; ++i) {
+                    lmap::Config written, read;
+                    written.iconStyle = i;
+                    written.save(ini);
+                    CHECK(read.load(ini) && read.iconStyle == i);
+                }
+                const int atlases[lmap::Config::kIconSets] = {2, 4, 5, 3};  // with the Stickers theme
+                for (int i = 0; i < lmap::Config::kIconSets; ++i) {  // the icons, apart from the theme
+                    lmap::Config written, read;
+                    written.iconStyle = 2;
+                    written.iconSet = i;
+                    written.save(ini);
+                    CHECK(read.load(ini) && read.iconSet == i && read.iconStyle == 2 && read.iconAtlas() == atlases[i]);
+                }
+                for (float size : lmap::Config::kUiScales) {  // size of the interface, kept
+                    lmap::Config written, read;
+                    written.uiScale = size;
+                    written.save(ini);
+                    CHECK(read.load(ini) && std::fabs(read.uiScale - size) < 0.001f);
+                }
+                for (auto mode : {lmap::MinimapMode::Game, lmap::MinimapMode::Mod, lmap::MinimapMode::Off}) {
+                    lmap::Config written, read;
+                    written.minimapMode = mode;
+                    written.minimapRectX = 0.02f;  // set by hand: kept, and used instead of the size
+                    written.save(ini);
+                    CHECK(read.load(ini) && read.minimapMode == mode && std::fabs(read.minimapRectX - 0.02f) < 1e-5f);
+                    CHECK(read.minimapRectCustom());
+                }
+                for (auto size : {lmap::MinimapSize::Normal, lmap::MinimapSize::Large}) {
+                    lmap::Config written, read;
+                    written.minimapSize = size;
+                    written.save(ini);
+                    CHECK(read.load(ini) && read.minimapSize == size && !read.minimapRectCustom());
+                    std::ifstream in(ini);
+                    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                    CHECK(text.find("minimap_rect_x") == std::string::npos);  // the frame follows the size
+                }
+                {  // a 1.27 .ini wrote its default frame: not a frame set by hand
+                    { std::ofstream f(ini, std::ios::trunc);
+                      f << "[overlay]\nminimap_rect_x=0.0122\nminimap_rect_y=0.759\nminimap_rect_w=0.1616\nminimap_rect_h=0.214\n"; }
+                    lmap::Config read;
+                    CHECK(read.load(ini) && !read.minimapRectCustom() && read.minimapSize == lmap::MinimapSize::Normal);
+                }
+                { std::ofstream f(ini, std::ios::trunc); f << "[display]\nicon_style=cubist\nicon_set=cubist\nui_scale=9\nminimap_mode=radar\n"; }
+                lmap::Config odd;
+                odd.load(ini);
+                CHECK(odd.iconStyle == 0 && odd.iconSet == 0);
+                CHECK(odd.uiScale == 1.5f);  // out of range: the nearest end
+                CHECK(odd.minimapMode == lmap::MinimapMode::Game);  // unknown: the game's blips
+                std::filesystem::remove(ini);
+            }
+
+            // Prepared or drawn directly, the same picture; no disc behind it
+            lmap::PinSprites own;
+            CHECK(own.init(d2dCtx.Get()));
+            auto shoot = [&](bool prepared, float radius) {
+                d2dCtx->SetTarget(directBmp.Get());
+                d2dCtx->BeginDraw();
+                d2dCtx->Clear(D2D1::ColorF(0, 0, 0, 0));
+                if (prepared) own.draw(d2dCtx.Get(), icons.ownAtlas(), books, 80.0f, 80.0f, radius, false, 1.0f, true);
+                else lmap::PinSprites::drawBody(d2dCtx.Get(), brush.Get(), icons.ownAtlas(), books, 80.0f, 80.0f, radius, 1.0f, 1.0f, 1.0f, true);
+                d2dCtx->EndDraw();
+                return readPixels(directBmp.Get());
+            };
+            shoot(true, 13.5f);
+            own.buildPending();
+            const auto prepared = shoot(true, 13.5f), direct = shoot(false, 13.5f);
+            CHECK(prepared.size() == direct.size() && !direct.empty());
+            double off = 0.0;
+            for (std::size_t i = 0; i < direct.size(); ++i) off += std::abs(static_cast<int>(prepared[i]) - static_cast<int>(direct[i]));
+            CHECK(off / static_cast<double>(direct.size()) <= 4.0);
+            CHECK(direct[(80 * 160 + 80) * 4 + 3] > 200);         // the book
+            CHECK(direct[(65 * 160 + 65) * 4 + 3] < 20);          // its corner stays clear
+            std::printf("[PASS] Own icons: %d categories, the others keep their source's, damaged table ignored\n", served);
+
+            // Time to prepare every icon of a source, old then new
+            for (const bool mine : {false, true}) {
+                lmap::PinSprites timed;
+                CHECK(timed.init(d2dCtx.Get()));
+                d2dCtx->SetTarget(rt.Get());
+                const auto t0 = std::chrono::steady_clock::now();
+                do {
+                    timed.beginFrame();
+                    d2dCtx->BeginDraw();
+                    for (const auto& c : mg.categories) {
+                        if (!c.ownRect.valid()) continue;
+                        timed.draw(d2dCtx.Get(), mine ? icons.ownAtlas() : icons.mapgenieAtlas(), &c, 80.0f, 80.0f, 11.0f, false, 1.0f, mine);
+                    }
+                    d2dCtx->EndDraw();
+                    timed.buildPending();
+                } while (timed.waiting());
+                std::printf("       %s icons prepared in %.1f ms\n", mine ? "own" : "source",
+                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            }
+
+            // And 600 drawn directly, as on the very first frame of the map
+            for (const bool mine : {false, true}) {
+                d2dCtx->SetTarget(rt.Get());
+                const auto t0 = std::chrono::steady_clock::now();
+                d2dCtx->BeginDraw();
+                for (int i = 0; i < 600; ++i) {
+                    lmap::PinSprites::drawBody(d2dCtx.Get(), brush.Get(), mine ? icons.ownAtlas() : icons.mapgenieAtlas(), books,
+                                               40.0f + static_cast<float>(i % 40) * 40.0f, 40.0f + static_cast<float>(i / 40) * 40.0f,
+                                               11.0f, 0.84f, 0.9f, 1.0f, mine);
+                }
+                d2dCtx->EndDraw();
+                std::printf("       600 %s icons drawn directly in %.1f ms\n", mine ? "own" : "source",
+                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            }
+
+            // To be looked at: every category at the sizes of the map
+            if (std::getenv("LEONIDA_SHOTS")) {
+                d2dCtx->SetTarget(rt.Get());
+                d2dCtx->BeginDraw();
+                d2dCtx->Clear(D2D1::ColorF(0, 0, 0, 0));
+                float y = 30.0f;
+                for (const float radius : {7.5f, 9.0f, 11.0f, 13.5f, 20.25f, 27.0f}) {
+                    float x = 30.0f;
+                    for (const auto& c : mg.categories) {
+                        if (!c.ownRect.valid()) continue;
+                        const bool first = std::none_of(static_cast<const lmap::Category*>(mg.categories.data()), static_cast<const lmap::Category*>(&c), [&](const lmap::Category& o) {
+                            return o.ownRect.x == c.ownRect.x && o.ownRect.y == c.ownRect.y && o.ownRect.valid(); });
+                        if (!first) continue;
+                        lmap::PinSprites::drawBody(d2dCtx.Get(), brush.Get(), icons.ownAtlas(), &c, x, y, radius, 1.0f, 1.0f, 1.0f, true);
+                        x += radius * 2.0f + 10.0f;
+                        if (x > 1880.0f) { x = 30.0f; y += radius * 2.0f + 12.0f; }
+                    }
+                    y += radius * 2.0f + 22.0f;
+                }
+                d2dCtx->EndDraw();
+                saveShot(d2dCtx.Get(), rt.Get(), "arcade-sizes");
+            }
+        }
+
         d2dCtx->SetTarget(rt.Get());
         std::printf("[PASS] Pin sprites match the direct drawing (mean diff %.2f)\n", meanDiff);
     }
@@ -1961,6 +2774,7 @@ int main(int argc, char** argv) {
     // Test every language across all 3 tabs, including the language and sync delay buttons.
     st.menuOpen = true;
     st.pinnedMarker = {lmap::MapSource::Gamersky, 0};
+    st.settingsOpen = {false, false, false, false, true};  // the delay is in the last section
     bool foundSyncMinus = false, foundSyncPlus = false, foundLangBtn = false;
     for (const char* lang : {"zh", "en", "fr", "ru", "es"}) {  // es: no file, English shown
         st.cfg.uiLanguage = lang;
@@ -2110,6 +2924,9 @@ int main(int argc, char** argv) {
         st.cfg.setupDone = false;
         st.cfg.updateCheck = -1;
         st.cfg.minimapBlips = 0;
+        st.cfg.minimapMode = lmap::MinimapMode::Game;
+        st.cfg.minimapSize = lmap::MinimapSize::Normal;
+        st.cfg.minimapAsked = false;
         st.cfg.autoSync = false;
         lmap::startSetup(st, false);
         CHECK(st.setupLanguages.size() >= 4 && !click(lmap::BTN_SETUP_BACK) && !click(lmap::BTN_TAB_FILTERS));
@@ -2122,7 +2939,7 @@ int main(int argc, char** argv) {
 
         CHECK(click(lmap::BTN_SETUP_NEXT) && page() == Step::Markers);
         CHECK(lmap::setupChoices(st).size() == 3);  // nothing to keep on a new installation
-        CHECK(lmap::setupPageCount(st) == 7 && lmap::setupPageIndex(st) == 1);
+        CHECK(lmap::setupPageCount(st) == 8 && lmap::setupPageIndex(st) == 1);
         CHECK(click(C0 + 1) && st.data.mapgenie.categories.front().enabled && std::filesystem::exists(st.data.filtersPath));
         bool every = true;
         for (const auto& c : st.data.mapgenie.categories) every = every && c.enabled;
@@ -2132,7 +2949,17 @@ int main(int argc, char** argv) {
         CHECK(!every);
 
         input.onKeyDown(st, bridge, tel, VK_RETURN);
-        CHECK(page() == Step::Minimap && lmap::setupPageIndex(st) == 2);  // no Filter page unless wanted
+        CHECK(page() == Step::Style && lmap::setupPageIndex(st) == 2);  // no Filter page unless wanted
+        CHECK(lmap::setupChoices(st).size() == lmap::Config::kIconStyles && lmap::setupChoices(st)[0].active);
+        CHECK(click(C0 + 2) && st.cfg.iconStyle == 2);
+        input.onKeyDown(st, bridge, tel, VK_UP);
+        CHECK(st.cfg.iconStyle == 1);
+        {
+            lmap::Config kept;
+            CHECK(kept.load(st.iniPath) && kept.iconStyle == 1);
+        }
+        CHECK(icons.ownAtlas() == icons.art(lmap::MapSource::MapGenie, &st.data.mapgenie.categories[st.data.mapgenie.catIdToIndex.at(29120)]).atlas);
+        st.cfg.iconStyle = 0;
         input.onKeyDown(st, bridge, tel, VK_LEFT);
         CHECK(page() == Step::Markers);
         {
@@ -2141,7 +2968,7 @@ int main(int argc, char** argv) {
             const auto hadPresets = st.data.presets;
             st.data.presets.clear();
             st.data.presetsPath = tmpDir / "presets.txt";
-            CHECK(click(C0 + lmap::kMarkersCreate) && lmap::setupPageCount(st) == 8);
+            CHECK(click(C0 + lmap::kMarkersCreate) && lmap::setupPageCount(st) == 9);
             CHECK(click(lmap::BTN_SETUP_NEXT) && page() == Step::Filter);
             CHECK(lmap::setupChoices(st).size() == st.data.mapgenie.groups.size() && !lmap::anyFamilyShown(st));
             CHECK(st.setupFilterName == L"Mon filtre");
@@ -2158,7 +2985,7 @@ int main(int argc, char** argv) {
             input.onKeyDown(st, bridge, tel, VK_RETURN);
             CHECK(!st.setupNaming && page() == Step::Filter);
             input.onKeyDown(st, bridge, tel, VK_RETURN);
-            CHECK(page() == Step::Minimap && st.data.presets.size() == 1 && st.data.presets[0].name == L"Banane N");
+            CHECK(page() == Step::Style && st.data.presets.size() == 1 && st.data.presets[0].name == L"Banane N");
             CHECK(st.data.presetShown(0) && std::filesystem::exists(st.data.presetsPath));
             input.onKeyDown(st, bridge, tel, VK_LEFT);
             CHECK(page() == Step::Filter);  // back on it, then forward: replaced, not doubled
@@ -2186,14 +3013,20 @@ int main(int argc, char** argv) {
             lmap::startSetup(st, false);
             st.setupStep = static_cast<int>(Step::Minimap);
         }
+        // The minimap: the mod's icons, the game's blips or nothing; then its size, or how many blips
+        CHECK(lmap::setupChoices(st).size() == 3 && lmap::setupChoices(st)[2].active);  // no blips yet: nothing
+        CHECK(click(C0 + 1) && st.cfg.minimapMode == lmap::MinimapMode::Game && st.cfg.minimapBlips == 5);
+        CHECK(click(lmap::BTN_SETUP_NEXT) && page() == Step::MinimapBlips && lmap::setupChoices(st)[0].active);
         input.onKeyDown(st, bridge, tel, VK_DOWN);
-        CHECK(st.cfg.minimapBlips == 5);
-        input.onKeyDown(st, bridge, tel, VK_UP);
-        input.onKeyDown(st, bridge, tel, VK_UP);
-        CHECK(st.cfg.minimapBlips == 0 && click(C0 + 2) && st.cfg.minimapBlips == 10);
+        CHECK(st.cfg.minimapBlips == 10);
         CHECK(click(lmap::BTN_SETUP_NEXT) && page() == Step::Sync && click(C0) && st.cfg.autoSync);
-        CHECK(click(lmap::BTN_SETUP_BACK) && page() == Step::Minimap && st.cfg.minimapBlips == 10);
-        CHECK(click(lmap::BTN_SETUP_NEXT) && click(lmap::BTN_SETUP_NEXT) && page() == Step::Sound);
+        CHECK(click(lmap::BTN_SETUP_BACK) && page() == Step::MinimapBlips && st.cfg.minimapBlips == 10);
+        CHECK(click(lmap::BTN_SETUP_BACK) && page() == Step::Minimap);
+        CHECK(click(C0) && st.cfg.minimapMode == lmap::MinimapMode::Mod);
+        CHECK(click(lmap::BTN_SETUP_NEXT) && page() == Step::MinimapSize && lmap::setupChoices(st)[0].active);
+        CHECK(click(C0 + 1) && st.cfg.minimapSize == lmap::MinimapSize::Large);
+        CHECK(click(lmap::BTN_SETUP_NEXT) && page() == Step::Sync);
+        CHECK(click(lmap::BTN_SETUP_NEXT) && page() == Step::Sound);
         CHECK(click(lmap::BTN_SETUP_NEXT) && page() == Step::Updates);
         for (const auto& c : lmap::setupChoices(st)) CHECK(!c.active);  // the player answers, nothing ticked for them
         CHECK(click(C0) && st.cfg.updateCheck == 1);
@@ -2202,6 +3035,7 @@ int main(int argc, char** argv) {
         {
             lmap::Config kept;
             CHECK(kept.load(st.iniPath) && kept.setupDone && kept.updateCheck == 1 && kept.minimapBlips == 10 && kept.autoSync);
+            CHECK(kept.minimapMode == lmap::MinimapMode::Mod && kept.minimapSize == lmap::MinimapSize::Large && kept.minimapAsked);
         }
 
         // Closed half-way without an answer: no update check, and not asked again
@@ -2216,6 +3050,26 @@ int main(int argc, char** argv) {
         lmap::startSetup(st, true);
         CHECK(page() == Step::Updates && !click(lmap::BTN_SETUP_BACK) && click(C0 + 1));
         CHECK(click(lmap::BTN_SETUP_NEXT) && !st.setupOpen && st.cfg.updateCheck == 0 && closed == 2);
+
+        // An installation from before 1.29: the minimap's pages once, by themselves
+        st.cfg.minimapAsked = false;
+        st.cfg.minimapMode = lmap::MinimapMode::Game;
+        st.cfg.minimapBlips = 0;
+        st.cfg.minimapSize = lmap::MinimapSize::Normal;
+        lmap::startSetupMinimap(st);
+        CHECK(page() == Step::Minimap && !click(lmap::BTN_SETUP_BACK) && lmap::setupPageCount(st) == 1);
+        CHECK(click(C0) && lmap::setupPageCount(st) == 2 && click(lmap::BTN_SETUP_NEXT) && page() == Step::MinimapSize);
+        CHECK(click(lmap::BTN_SETUP_BACK) && page() == Step::Minimap && lmap::setupPageIndex(st) == 0);
+        CHECK(click(lmap::BTN_SETUP_NEXT) && click(C0 + 1) && click(lmap::BTN_SETUP_NEXT));
+        CHECK(!st.setupOpen && st.cfg.minimapAsked && st.cfg.minimapSize == lmap::MinimapSize::Large && closed == 3);
+        {
+            lmap::Config kept;
+            CHECK(kept.load(st.iniPath) && kept.minimapAsked && kept.minimapMode == lmap::MinimapMode::Mod);
+        }
+        st.cfg.minimapAsked = false;  // closed at once: not asked again either
+        lmap::startSetupMinimap(st);
+        input.onKeyDown(st, bridge, tel, VK_ESCAPE);
+        CHECK(!st.setupOpen && st.cfg.minimapAsked);
         CHECK(click(lmap::BTN_TAB_FILTERS));
         lmap::startSetup(st, false);
         st.setupStep = static_cast<int>(Step::Markers);
@@ -2538,6 +3392,60 @@ int main(int argc, char** argv) {
     }
 
     {
+        // A pinned card can always be left (#7): it used to stay for good once the menu was closed
+        const auto oldMap = st.nativeMap;
+        const bool oldHover = st.cfg.showDetailOnHover;
+        lmap::SharedBridge bridge;
+        lmap::InputController input;
+        int closed = 0;
+        input.setCallbacks([&](bool open) { if (!open) { ++closed; st.menuOpen = false; } });
+        const lmap::MarkerRef pinned{lmap::MapSource::MapGenie, 5}, other{lmap::MapSource::MapGenie, 3};
+        st.setupOpen = false;
+        st.buttons.clear();
+        st.menuRect = st.listRect = st.trackerRect = st.detailRect = {};
+        st.nativeMap.active = true;
+        st.cfg.showDetailOnHover = true;
+        st.visiblePins = {{pinned, 600.0f, 400.0f, false}, {other, 900.0f, 400.0f, false}};
+        st.hoveredMarker = {};
+        st.pinnedMarker = {};
+        st.menuOpen = true;
+
+        input.onLButtonDown(st, bridge, tel, 600.0f, 400.0f);
+        CHECK(st.pinnedMarker == pinned && closed == 0);
+        input.onMouseMove(st, 900.0f, 400.0f);  // menu open: the mouse may cross pins on its way to the card
+        CHECK(st.hoveredMarker == other && st.activeDetailMarker() == pinned);
+
+        st.menuOpen = false;  // menu closed: the pin under the mouse, then the pinned one again
+        CHECK(st.activeDetailMarker() == other);
+        st.cfg.showDetailOnHover = false;
+        CHECK(st.activeDetailMarker() == pinned);
+        st.cfg.showDetailOnHover = true;
+        st.hoveredMarker = {};
+        CHECK(st.activeDetailMarker() == pinned);
+
+        st.menuOpen = true;
+        st.detailScroll = 44.0f;
+        input.onLButtonDown(st, bridge, tel, 1200.0f, 800.0f);  // empty map: unpinned first, menu closed next
+        CHECK(!st.pinnedMarker.valid() && closed == 0 && st.menuOpen && st.detailScroll == 0.0f);
+        input.onLButtonDown(st, bridge, tel, 1200.0f, 800.0f);
+        CHECK(closed == 1);
+
+        st.nativeMap.active = false;  // no map behind the menu: a pin found by search is kept for later
+        st.menuOpen = true;
+        st.pinnedMarker = pinned;
+        input.onLButtonDown(st, bridge, tel, 1200.0f, 800.0f);
+        CHECK(closed == 2 && st.pinnedMarker == pinned);
+
+        st.pinnedMarker = {};
+        st.hoveredMarker = {};
+        st.visiblePins.clear();
+        st.menuOpen = false;
+        st.cfg.showDetailOnHover = oldHover;
+        st.nativeMap = oldMap;
+        std::printf("[PASS] Pinned card: left by a click on the empty map, or by hovering with the menu closed\n");
+    }
+
+    {
         // A still map is drawn once; whatever changes the picture has it drawn again at once
         const lmap::Config oldCfg = st.cfg;
         const auto oldMap = st.nativeMap;
@@ -2566,6 +3474,13 @@ int main(int argc, char** argv) {
             {"sync delay", [&] { st.cfg.autoSync = false; st.cfg.syncDelayMs += 5; }},
             {"language", [&] { st.cfg.uiLanguage = "xx"; }},
             {"icon size", [&] { st.cfg.iconScale = 1.5f; }},
+            {"interface size", [&] { st.cfg.uiScale = 1.3f; }},
+            {"pins faded", [&] { st.pinFade = 0.5f; }},
+            {"minimap shown", [&] { st.minimapSnap.active = !st.minimapSnap.active; }},
+            {"minimap turned", [&] { st.minimapSnap.fullComposite.c[0][1] += 0.01f; }},
+            {"minimap mode", [&] { st.cfg.minimapMode = lmap::MinimapMode::Mod; }},
+            {"icon style", [&] { st.cfg.iconStyle = 2; }},
+            {"icon set", [&] { st.cfg.iconSet = 1; }},
             {"player", [&] { tel.wx += 1.0; }},
             {"fade", [&] { tel.screenFadedOut = !tel.screenFadedOut; }},
             {"interior", [&] { st.nativeMap.inInterior = !st.nativeMap.inInterior; }},
@@ -2600,14 +3515,454 @@ int main(int argc, char** argv) {
         CHECK(ask() && ask());
         st.menuOpen = false;
         CHECK(ask() && !ask());
-        st.nativeMap.active = false;  // the list of what is near, while playing
+        // While playing (minimap icons, the list of what is near): drawn when something changes, not at every
+        // refresh of the screen (165 a second on a 165 Hz screen, #10)
+        st.nativeMap.active = false;
+        CHECK(ask() && !ask() && !ask());
+        const std::pair<const char*, std::function<void()>> playing[] = {
+            {"player moved", [&] { tel.wy += 1.0; }},
+            {"player climbed", [&] { tel.wz += 1.0; }},
+            {"minimap moved", [&] { st.minimapSnap.fullComposite.c[3][1] += 0.5f; }},
+            {"idle camera", [&] { tel.idleCam = !tel.idleCam; }},
+            {"paused", [&] { st.gamePaused = !st.gamePaused; }},
+            {"minimap size", [&] { st.cfg.minimapSize = lmap::MinimapSize::Large; }},
+            {"map opened", [&] { st.nativeMap.active = true; }},
+            {"map closed", [&] { st.nativeMap.active = false; }},
+        };
+        for (const auto& [what, change] : playing) {
+            change();
+            const bool first = ask(), second = ask();
+            if (!first || second) std::fprintf(stderr, "redraw while playing: %s\n", what);
+            CHECK(first && !second);
+        }
+        st.toastTimer = 1.0;  // a message fades: every time
         CHECK(ask() && ask());
+        st.toastTimer = 0.0;
+        CHECK(ask() && !ask());
+        tel.idleCam = false;
+        st.gamePaused = false;
+
+        // No marker near enough for the minimap, and no list of what is near: the mod draws nothing while
+        // playing, so a player who moves or turns the camera does not have the overlay drawn again
+        CHECK(st.minimapSnap.active && st.minimapNear);
+        st.cfg.showNearbyHud = false;
+        ask();
+        st.minimapNear = false;
+        CHECK(ask() && !ask());  // once, to take the last icons away
+        for (int i = 0; i < 5; ++i) {
+            tel.wx += 3.0;
+            tel.wz += 0.5;
+            st.minimapSnap.fullComposite.c[3][1] += 0.5f;
+            st.minimapSnap.hudX += 0.001f;
+            CHECK(!ask());
+        }
+        st.cfg.showNearbyHud = true;  // the list of what is near follows the player
+        CHECK(ask() && !ask());
+        tel.wx += 3.0;
+        CHECK(ask() && !ask());
+        st.cfg.showNearbyHud = false;
+        CHECK(ask() && !ask());
+        st.minimapNear = true;  // a marker comes near: drawn again, and at every move from then on
+        CHECK(ask() && !ask());
+        tel.wx += 3.0;
+        CHECK(ask() && !ask());
+        st.minimapSnap.hudX += 0.001f;
+        CHECK(ask() && !ask());
+        st.nativeMap.active = true;  // on the map the player's place is on the cards, whatever the minimap has
+        st.minimapNear = false;
+        ask();
+        tel.wx += 3.0;
+        CHECK(ask() && !ask());
+        st.nativeMap.active = false;
+
+        // Whether one is near: looked up where the player is, a little farther than the icons go, four times a second
+        {
+            const auto& m0 = st.data.mapgenie.markers[0];
+            const bool wasCollected = m0.collectedCached;
+            const bool wasEnabled = st.data.mapgenie.categories[m0.catIndex].enabled;
+            st.data.mapgenie.markers[0].collectedCached = false;
+            st.data.mapgenie.categories[m0.catIndex].enabled = true;
+            st.cfg.source = lmap::MapSource::MapGenie;
+            st.minimapNearSec = -1.0;
+            st.refreshMinimapNear(50.0, m0.wx + st.cfg.offsetWx + 380.0, m0.wy + st.cfg.offsetWy);
+            CHECK(st.minimapNear);
+            st.refreshMinimapNear(50.1, 9.0e6, 9.0e6);  // too soon: what it knew
+            CHECK(st.minimapNear);
+            st.refreshMinimapNear(50.3, 9.0e6, 9.0e6);
+            CHECK(!st.minimapNear);
+            st.refreshMinimapNear(50.6, m0.wx + st.cfg.offsetWx, m0.wy + st.cfg.offsetWy);
+            CHECK(st.minimapNear);
+            st.data.mapgenie.markers[0].collectedCached = wasCollected;
+            st.data.mapgenie.categories[m0.catIndex].enabled = wasEnabled;
+            st.minimapNear = true;
+            st.minimapNearSec = -1.0;
+        }
 
         st.cfg = oldCfg;
         st.nativeMap = oldMap;
         tel = oldTel;
         std::printf("[PASS] Still map: drawn once, and again at any change\n");
     }
+
+    {
+        // Keys chosen in the settings, with real clicks and keys
+        using namespace lmap;
+        for (UINT vk = 1; vk < 0xFF; ++vk) CHECK(Config::parseKeyName(Config::keyName(vk), 0) == vk);
+        CHECK(Config::keyLabel("F9") == L"F9" && Config::keyLabel("none") == L"\x2013" && !Config::keyLabel("0xDE").empty());
+        const auto tmpDir = std::filesystem::temp_directory_path() / "leonidanativemap_keys_test";
+        std::filesystem::remove_all(tmpDir);
+        std::filesystem::create_directories(tmpDir);
+        const auto oldIni = st.iniPath, oldBase = st.baseDir, oldProgress = st.data.progressPath;
+        const Config oldCfg = st.cfg;
+        const auto oldMap = st.nativeMap;
+        st.baseDir = assetsDir;
+        st.iniPath = tmpDir / "test.ini";
+        st.data.progressPath = tmpDir / "progress.json";
+        st.cfg = Config{};
+        st.cfg.parseKeys();
+        st.cfg.source = MapSource::MapGenie;
+        st.nativeMap.active = true;
+        st.menuOpen = true;
+        st.setupOpen = false;
+        st.hoveredMarker = st.pinnedMarker = {};
+        st.activeTab = MenuTab::Settings;
+        SharedBridge bridge;
+        InputController input;
+        input.setCallbacks([&](bool open) { st.menuOpen = open; st.leavePresetEditing(); });
+        auto draw = [&] { ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f); };
+        auto key = [&](UINT vk) { input.onKeyDown(st, bridge, tel, vk); };
+        auto clickRow = [&](int setting) {
+            draw();
+            for (size_t i = 0; i < st.menuRows.size(); ++i) {
+                if (st.menuRows[i].settingId != setting) continue;
+                st.listScroll = std::clamp(i * 31.0f, 0.0f, st.listMaxScroll);
+                input.onLButtonDown(st, bridge, tel, st.listRect.left + 40.0f, st.listRect.top + i * 31.0f + 15.0f - st.listScroll);
+                draw();
+                return true;
+            }
+            return false;
+        };
+        st.settingsOpen.fill(true);
+        const int menu = SET_KEY_0 + static_cast<int>(KeyAction::Menu), collect = SET_KEY_0 + static_cast<int>(KeyAction::Collect);
+
+        CHECK(clickRow(collect) && st.keyCapture == static_cast<int>(KeyAction::Collect) && st.typingText());
+        saveShot(d2dCtx.Get(), rt.Get(), "touches-choix");
+        key('N');  // the menu's own: refused, and the menu stays
+        CHECK(st.keyCapture >= 0 && st.menuOpen && st.cfg.quickCollectKey == 'C');
+        {
+            // The delay's keys are the two to the right of P: '[' ']' on QWERTY, '^' '$' on a French AZERTY keyboard.
+            // A layout that does not say keeps '[' and ']'. The texts name them as the keyboard does
+            using lmap::delayKeysFrom;
+            using lmap::withDelayKeyNames;
+            CHECK(delayKeysFrom(VK_OEM_4, VK_OEM_6).standard() && delayKeysFrom(0, 0).standard());
+            CHECK(delayKeysFrom(0x1A, 0x1B).standard() && delayKeysFrom(VK_OEM_6, VK_OEM_6).standard());
+            const lmap::DelayKeys azerty = delayKeysFrom(VK_OEM_6, VK_OEM_1);
+            CHECK(!azerty.standard() && azerty.minus == VK_OEM_6 && azerty.plus == VK_OEM_1 && azerty.has(VK_OEM_1) && !azerty.has(VK_OEM_4));
+            CHECK(withDelayKeyNames(L"Fixe, à régler à la main avec [ et ]", L"^", L"$", false) == L"Fixe, à régler à la main avec ^ et $");
+            CHECK(withDelayKeyNames(L"/ Chercher · [/] Sync. · Échap Fermer", L"^", L"$", false) == L"/ Chercher · ^/$ Sync. · Échap Fermer");
+            CHECK(withDelayKeyNames(L"%d/%d  |  [%ls] Menu  [%ls] Affichage  [[/]] Sync. %d ms", L"^", L"$", true) ==
+                  L"%d/%d  |  [%ls] Menu  [%ls] Affichage  [^/$] Sync. %d ms");
+            CHECK(withDelayKeyNames(L"%d ms (en avance : Ctrl+Maj+], en retard : Ctrl+Maj+[)", L"^", L"$", true) ==
+                  L"%d ms (en avance : Ctrl+Maj+$, en retard : Ctrl+Maj+^)");
+            CHECK(withDelayKeyNames(L"%d ms ([ / ])", L"%", L"+", true) == L"%d ms (%% / +)");
+            CHECK(withDelayKeyNames(L"([ / ])", L"%", L"+", false) == L"(% / +)" && withDelayKeyNames(L"([ / ])", L"", L"$", false) == L"([ / ])");
+            // This keyboard's own: both refused for an action, and shown by their names in every text that has them
+            const lmap::DelayKeys mine = lmap::delayKeys();
+            CHECK(mine.minus != mine.plus && lmap::repeatsWhileHeld(mine.minus) && lmap::repeatsWhileHeld(mine.plus));
+            for (const char* textId : {"setup.sync.fixed", "ui.click_map_to_return_tab_source", "ui.motion_sync_delay"}) {
+                const std::wstring shown = lmap::showDelayKeys(st.texts.text(textId));
+                CHECK(mine.standard() ? shown == st.texts.text(textId) : shown.find(lmap::delayKeyName(mine.minus)) != std::wstring::npos);
+            }
+        }
+        for (UINT vk : {UINT{VK_SHIFT}, UINT{VK_RETURN}, UINT{VK_UP}, lmap::delayKeys().minus, lmap::delayKeys().plus}) key(vk);
+        CHECK(st.keyCapture >= 0 && st.cfg.quickCollectKey == 'C');
+        key(VK_F9);
+        CHECK(st.keyCapture < 0 && st.cfg.quickCollectKey == VK_F9 && st.cfg.quickCollectKeyName == "F9");
+        CHECK(st.typingText());  // the same press, coming through ViceHook, does nothing
+        st.animTime += 0.5;
+        CHECK(!st.typingText());
+        CHECK(clickRow(collect));
+        key(VK_ESCAPE);
+        CHECK(st.keyCapture < 0 && st.menuOpen && st.cfg.quickCollectKey == VK_F9);
+
+        // No key at all, except for the menu: nothing would open it any more
+        CHECK(clickRow(collect));
+        key(VK_BACK);
+        CHECK(st.cfg.quickCollectKey == 0 && st.keyCapture < 0);
+        CHECK(clickRow(menu));
+        key(VK_BACK);
+        CHECK(st.cfg.menuKey == 'N' && st.keyCapture >= 0);
+        key(0xDE);  // a key without a name of its own
+        CHECK(st.cfg.menuKey == 0xDE);
+        Config written;
+        CHECK(written.load(st.iniPath) && written.quickCollectKey == 0 && written.menuKey == 0xDE && written.quickTeleportKey == 'G');
+
+        // A click elsewhere gives up, the menu closing too
+        CHECK(clickRow(collect) && clickRow(SET_SHOW_BANNER) && st.keyCapture < 0);
+        CHECK(clickRow(SET_KEYS_RESET) && st.cfg.menuKey == 'N' && st.cfg.quickCollectKey == 'C' && st.cfg.quickSourceKeyName == "TAB");
+
+        // The open menu uses the keys chosen
+        st.animTime += 0.5;
+        st.pinnedMarker = {MapSource::MapGenie, 5};
+        const bool before = st.data.getMarker(st.pinnedMarker)->collectedCached;
+        st.cfg.setKey(KeyAction::Collect, 'K');
+        st.cfg.setKey(KeyAction::Source, 'J');
+        key('C');
+        key(VK_TAB);
+        CHECK(st.data.getMarker(st.pinnedMarker)->collectedCached == before && st.cfg.source == MapSource::MapGenie);
+        key('K');
+        CHECK(st.data.getMarker(st.pinnedMarker)->collectedCached != before);
+        draw();
+        saveShot(d2dCtx.Get(), rt.Get(), "touches-reglages");
+        key('K');
+        key('J');
+        CHECK(st.data.getMarker(st.pinnedMarker)->collectedCached == before && st.cfg.source == MapSource::Both);
+
+        st.menuOpen = false;
+        st.pinnedMarker = {};
+        st.toastTimer = 0.0;
+        st.iniPath = oldIni;
+        st.baseDir = oldBase;
+        st.data.progressPath = oldProgress;
+        st.cfg = oldCfg;
+        st.nativeMap = oldMap;
+        std::filesystem::remove_all(tmpDir);
+        std::printf("[PASS] Keys chosen in the settings: taken, refused, removed, saved, used by the open menu\n");
+    }
+
+    // The theme: one click at the top of the settings, icons and menus follow; the settings in sections
+    {
+        const auto oldCfg = st.cfg;
+        const auto oldIni = st.iniPath;
+        const auto oldBase = st.baseDir;
+        st.baseDir = assetsDir;
+        st.iniPath = std::filesystem::temp_directory_path() / "leonidanativemap_theme_test.ini";
+        lmap::SharedBridge bridge;
+        lmap::InputController input;
+        st.menuOpen = true;
+        st.setupOpen = false;
+        st.nativeMap.active = true;
+        st.cfg.source = lmap::MapSource::MapGenie;
+        st.cfg.hideCollected = false;
+        st.cfg.showMapBanner = st.cfg.showTracker = true;
+        st.cfg.iconStyle = 2;
+        st.data.mapgenie.applyPresetCoreCollectibles();
+        st.activeTab = lmap::MenuTab::Settings;
+        st.settingsOpen = {true, true, false, false, false};
+        st.listScroll = 0.0f;
+        auto draw = [&] { for (int i = 0; i < 40; ++i) ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f); };
+        auto click = [&](float x, float y) {
+            input.onLButtonDown(st, bridge, tel, x, y);
+            st.mouseX = st.mouseY = 0.0f;
+            draw();
+        };
+        auto theme = [&](int i) {
+            for (const auto& b : st.buttons) {
+                if (b.id != lmap::BTN_THEME_0 + i) continue;
+                if (b.rect.right > st.menuRect.right || b.rect.bottom > st.listRect.top) return false;
+                click((b.rect.left + b.rect.right) * 0.5f, (b.rect.top + b.rect.bottom) * 0.5f);
+                return st.cfg.iconStyle == i;
+            }
+            return false;
+        };
+        auto settings = [&] {
+            return std::count_if(st.menuRows.begin(), st.menuRows.end(), [](const auto& r) { return r.kind == lmap::MenuListRow::Kind::SettingItem; });
+        };
+        draw();
+        const auto atFirst = settings();
+        for (int s = 0; s < lmap::OverlayAppState::kSettingSections; ++s) {  // each title opens and closes its section
+            const auto before = settings();
+            for (int twice = 0; twice < 2; ++twice) {
+                const auto row = std::find_if(st.menuRows.begin(), st.menuRows.end(),
+                    [&](const auto& r) { return r.kind == lmap::MenuListRow::Kind::Section && r.groupIdx == s; });
+                CHECK(row != st.menuRows.end());
+                click(st.listRect.left + 60.0f, st.listRect.top + (row - st.menuRows.begin()) * 31.0f - st.listScroll + 15.0f);
+                CHECK((settings() != before) == (twice == 0));
+            }
+        }
+        CHECK(settings() == atFirst);
+        st.settingsOpen.fill(true);
+        draw();
+        CHECK(settings() == 32);  // none lost (the Route key: 32)
+
+        // What is written can be read in every theme
+        const auto light = [](uint32_t rgb) {
+            const auto part = [](uint32_t v) { const double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4); };
+            return 0.2126 * part((rgb >> 16) & 0xFF) + 0.7152 * part((rgb >> 8) & 0xFF) + 0.0722 * part(rgb & 0xFF);
+        };
+        const auto contrast = [&](uint32_t a, uint32_t b) {
+            const double x = light(a), y = light(b);
+            return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+        };
+        for (int l = 0; l < lmap::kUiLooks; ++l) {
+            const auto look = static_cast<lmap::UiLook>(l);
+            const uint32_t panel = lmap::themed(look, 0x0B101C);
+            for (uint32_t ink : {0xFFFFFFu, 0xE8F1FFu, 0xC8D6EAu, 0x8FA5C8u, 0x7C8CA8u, 0x7084A6u, 0x38E8FFu, 0x38D9A9u, 0xFFAA3Bu, 0xFFD166u, 0xFF5E7Eu}) {
+                const double ratio = contrast(lmap::themed(look, ink), panel);
+                if (ratio < 4.5) std::fprintf(stderr, "theme %d: %06X is hard to read (%.1f)\n", l, ink, ratio);
+                CHECK(ratio >= 4.5);
+            }
+            for (const auto& c : st.data.mapgenie.categories) {
+                const double ratio = contrast(lmap::inkOn(look, c.rgb), panel);
+                if (ratio < 3.0) std::fprintf(stderr, "theme %d: family %06X is hard to read (%.1f)\n", l, c.rgb, ratio);
+                CHECK(ratio >= 3.0);
+            }
+        }
+
+        st.settingsOpen = {true, true, false, false, false};
+        for (int style = 0; style < lmap::Config::kIconStyles; ++style) {
+            st.activeTab = lmap::MenuTab::Settings;
+            draw();
+            CHECK(theme(style));
+            CHECK(!st.visiblePins.empty());
+            const std::string n = std::to_string(style);
+            for (const std::string lang : {"fr", "en", "ru", "zh", "de"}) {
+                st.texts.load(assetsDir / "data" / "lang", lang);
+                draw();
+                saveShot(d2dCtx.Get(), rt.Get(), "theme-" + n + "-reglages-" + lang);
+            }
+            st.texts.load(assetsDir / "data" / "lang", "fr");
+            st.pinnedMarker = {lmap::MapSource::MapGenie, 700};
+            st.activeTab = lmap::MenuTab::Filters;
+            st.showToast(L"Filtres appliqués : essai", 5.0);
+            draw();
+            saveShot(d2dCtx.Get(), rt.Get(), "theme-" + n + "-filtres");
+            st.activeTab = lmap::MenuTab::Progress;
+            draw();
+            saveShot(d2dCtx.Get(), rt.Get(), "theme-" + n + "-100");
+            st.toastTimer = 0.0;
+            st.pinnedMarker = {};
+            const auto filters = lmap::shownInAll(st);
+            lmap::startSetup(st, false);
+            for (int step : {1, 3, 8}) {
+                st.setupStep = step;
+                draw();
+                saveShot(d2dCtx.Get(), rt.Get(), "theme-" + n + "-guide-" + std::to_string(step));
+            }
+            st.setupOpen = false;
+            CHECK(lmap::shownInAll(st) == filters);
+        }
+        // The icons apart from the theme: first line of the settings, each click the next set
+        st.activeTab = lmap::MenuTab::Settings;
+        st.listScroll = 0.0f;
+        draw();
+        for (int i = 1; i <= lmap::Config::kIconSets; ++i) {
+            const auto row = std::find_if(st.menuRows.begin(), st.menuRows.end(), [](const auto& r) { return r.settingId == lmap::SET_ICON_SET; });
+            CHECK(row != st.menuRows.end());
+            click(st.listRect.left + 60.0f, st.listRect.top + (row - st.menuRows.begin()) * 31.0f - st.listScroll + 15.0f);
+            CHECK(st.cfg.iconSet == i % lmap::Config::kIconSets && st.cfg.iconStyle == lmap::Config::kIconStyles - 1);
+            for (const std::string lang : {"de", "en", "fr"}) {
+                st.texts.load(assetsDir / "data" / "lang", lang);
+                draw();
+                saveShot(d2dCtx.Get(), rt.Get(), "icons-" + std::to_string(st.cfg.iconSet) + "-" + lang);
+            }
+        }
+        lmap::Config kept;
+        CHECK(kept.load(st.iniPath) && kept.iconStyle == lmap::Config::kIconStyles - 1 && kept.iconSet == 0);
+        std::filesystem::remove(st.iniPath);
+        st.iniPath = oldIni;
+        st.baseDir = oldBase;
+        st.cfg = oldCfg;
+        st.menuOpen = false;
+        st.texts.load(assetsDir / "data" / "lang", "en");
+        std::printf("[PASS] Themes: chosen in one click, kept, readable, icons and menus drawn in four languages; settings in sections\n");
+    }
+
+    {
+        // The mod's icons on the minimap: drawn in its frame only in "mod" mode, never over the map, menu or a black screen
+        auto& mg = st.data.mapgenie;
+        const auto at = std::find_if(mg.markers.begin(), mg.markers.end(), [&](const auto& m) {
+            return mg.categories[m.catIndex].enabled && !m.collectedCached;
+        });
+        CHECK(at != mg.markers.end());
+        const auto oldSource = st.cfg.source;
+        const auto oldTel = tel;
+        st.cfg.source = lmap::MapSource::MapGenie;
+        st.nativeMap.active = false;
+        st.menuOpen = false;
+        st.cfg.overlayEnabled = true;
+        tel.valid = true;
+        tel.screenFadedOut = false;
+        tel.wx = at->wx + st.cfg.offsetWx;
+        tel.wy = at->wy + st.cfg.offsetWy;
+        tel.wz = 10.0;
+        auto& radar = st.minimapSnap;  // 1 target pixel per metre, the player in the middle, north up
+        radar = lmap::MinimapSnapshot{};
+        radar.active = true;
+        radar.vpW = 994.0f;
+        radar.vpH = 624.0f;
+        radar.zScale = 0.0f;
+        radar.fullComposite.c[0][0] = 1.0f;
+        radar.fullComposite.c[3][0] = 497.0f - static_cast<float>(tel.wx);
+        radar.fullComposite.c[1][1] = -1.0f;
+        radar.fullComposite.c[3][1] = 312.0f + static_cast<float>(tel.wy);
+        radar.fullComposite.c[3][3] = 1.0f;
+        radar.hasPlayer = true;
+        radar.playerWx = tel.wx;
+        radar.playerWy = tel.wy;
+        auto drawn = [&] { ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f); return st.minimapPinsDrawn; };
+        st.cfg.minimapMode = lmap::MinimapMode::Mod;
+        CHECK(drawn() > 0);
+        st.cfg.minimapMode = lmap::MinimapMode::Game;
+        CHECK(drawn() == 0);
+        st.cfg.minimapMode = lmap::MinimapMode::Off;
+        CHECK(drawn() == 0);
+        st.cfg.minimapMode = lmap::MinimapMode::Mod;
+        st.cfg.overlayEnabled = false;
+        CHECK(drawn() == 0);  // key O hides them too
+        st.cfg.overlayEnabled = true;
+        tel.screenFadedOut = true;
+        CHECK(drawn() == 0);
+        tel.screenFadedOut = false;
+        tel.idleCam = true;
+        CHECK(drawn() == 0);  // the idle camera hides the game's HUD
+        tel.idleCam = false;
+        st.gamePaused = true;
+        CHECK(drawn() == 0);  // pause menu
+        st.gamePaused = false;
+        st.nativeMap.active = true;
+        CHECK(drawn() == 0);  // the pause map is open: the game has no minimap then
+        st.nativeMap.active = false;
+        st.menuOpen = true;
+        CHECK(drawn() == 0);
+        st.menuOpen = false;
+        radar.playerWx += 100000.0;  // the arrow far from every marker: all off the frame
+        CHECK(drawn() == 0);
+        radar.playerWx -= 100000.0;
+        radar.hasPlayer = false;  // the player not read: the fixed part of the target, as before
+        radar.fullComposite.c[3][0] += 100000.0f;
+        CHECK(drawn() == 0);
+        radar.fullComposite.c[3][0] -= 100000.0f;
+        CHECK(drawn() > 0);
+        radar.hasPlayer = true;
+        radar.active = false;
+        CHECK(drawn() == 0);  // no camera read: nothing rather than something wrong
+        st.cfg.minimapMode = lmap::MinimapMode::Game;
+        st.cfg.source = oldSource;
+        tel = oldTel;
+    }
+    {
+        // The minimap's frame follows the game's "Minimap size" and the height of the screen (#12):
+        // measured in game at 3440 x 1440 in both sizes; the normal one matches Logard0's 16:9 values
+        lmap::Config c;
+        float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+        const auto within = [](float a, float b, float tol) { return std::fabs(a - b) <= tol; };
+        c.minimapSize = lmap::MinimapSize::Large;
+        c.minimapFrame(3440.0f, 1440.0f, x, y, w, h);
+        CHECK(within(x, 42.0f, 3.0f) && within(y, 1093.0f, 3.0f) && within(w, 556.0f, 3.0f) && within(h, 308.0f, 3.0f));
+        c.minimapSize = lmap::MinimapSize::Normal;
+        c.minimapFrame(3440.0f, 1440.0f, x, y, w, h);
+        CHECK(within(x, 44.0f, 3.0f) && within(y + h, 1401.0f, 3.0f) && within(w, 399.0f, 3.0f) && within(h, 222.0f, 3.0f));
+        c.minimapFrame(1920.0f, 1080.0f, x, y, w, h);  // Logard0's 16:9 frame
+        CHECK(within(x / 1920.0f, 0.0175f, 0.002f) && within(y / 1080.0f, 0.822f, 0.006f) &&
+              within(w / 1920.0f, 0.1551f, 0.003f) && within(h / 1080.0f, 0.1564f, 0.004f));
+        c.minimapFrame(1600.0f, 1200.0f, x, y, w, h);  // narrower than 16:9: it still fits the screen
+        CHECK(x > 0.0f && x + w < 800.0f && y > 900.0f && y + h < 1200.0f);
+        c.minimapRectX = 0.02f;  // a frame set by hand wins
+        c.minimapFrame(1000.0f, 500.0f, x, y, w, h);
+        CHECK(within(x, 20.0f, 0.01f) && within(y, c.minimapRectY * 500.0f, 0.01f) && within(w, c.minimapRectW * 1000.0f, 0.01f));
+    }
+    std::printf("[PASS] Minimap: the mod's icons in its frame in mod mode only, never over the map, menu or black screen\n");
 
     // Test optional nearby gameplay HUD
     st.nativeMap.active = false;

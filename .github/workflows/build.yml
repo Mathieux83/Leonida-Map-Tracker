@@ -1,0 +1,88 @@
+# Builds the mod and runs its tests on Windows (and its PengVIn build on Linux), at every push and pull request that touches them.
+# The same commands as the local build; the built LeonidaNativeMap.asi is kept for a week.
+name: Build
+
+on:
+  pull_request:
+    paths:
+      - "native-overlay/**"
+      - "assets/**"
+      - ".github/workflows/build.yml"
+  push:
+    paths:
+      - "native-overlay/**"
+      - "assets/**"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the mod and its tests
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          mkdir build && cd build
+          set "SRC=..\native-overlay\src"
+          set "FLAGS=/nologo /std:c++20 /utf-8 /EHsc /MT /O2 /W4 /wd4100 /wd4244 /wd4267 /wd4996 /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS"
+          set "LIBS=user32.lib gdi32.lib d3d11.lib dxgi.lib d2d1.lib dwrite.lib dcomp.lib windowscodecs.lib winmm.lib winhttp.lib shell32.lib ole32.lib"
+          cl %FLAGS% /LD "%SRC%\dllmain.cpp" "%SRC%\vicehook_dyn.cpp" "%SRC%\native_map_cam.cpp" "%SRC%\minimap_cam.cpp" "%SRC%\config.cpp" "%SRC%\map_data.cpp" "%SRC%\game_sync.cpp" "%SRC%\ui_strings.cpp" "%SRC%\tile_manager.cpp" "%SRC%\input_controller.cpp" "%SRC%\ui_renderer.cpp" "%SRC%\overlay_window.cpp" "%SRC%\update_check.cpp" /link /OUT:LeonidaNativeMap.asi %LIBS% || exit /b 1
+          cl %FLAGS% "..\native-overlay\tests\test_verify.cpp" vicehook_dyn.obj native_map_cam.obj minimap_cam.obj config.obj map_data.obj game_sync.obj ui_strings.obj tile_manager.obj ui_renderer.obj input_controller.obj /Fe:leonida_native_verify.exe /link %LIBS% || exit /b 1
+          cl %FLAGS% "..\native-overlay\tests\test_no_graphics.cpp" vicehook_dyn.obj native_map_cam.obj minimap_cam.obj config.obj map_data.obj game_sync.obj ui_strings.obj tile_manager.obj ui_renderer.obj input_controller.obj overlay_window.obj update_check.obj /Fe:leonida_no_graphics_verify.exe /link %LIBS% || exit /b 1
+
+      - name: Tests
+        shell: cmd
+        working-directory: build
+        run: |
+          leonida_native_verify.exe ..\assets || exit /b 1
+          leonida_no_graphics_verify.exe ..\assets || exit /b 1
+
+      # Not for a pull request: a binary nobody has reviewed is not offered from the official repository
+      - name: Keep the built mod
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: LeonidaNativeMap
+          path: build/LeonidaNativeMap.asi
+          retention-days: 7
+
+  # The PengVIn (native Linux) build: the same sources against native-overlay/leonida-map-tracker's stand-ins,
+  # loaded by a stand-in for PengVIn that opens the menu without the game
+  pengvin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the mod
+        run: native-overlay/leonida-map-tracker/build.sh
+
+      - name: Smoke test
+        run: native-overlay/leonida-map-tracker/tests/smoke.sh
+
+      # As PengVIn's launcher builds it from a link to native-overlay/leonida-map-tracker (Mods > Browse > Sources): cargo,
+      # then the folder laid out as it installs it, then the same smoke test on that
+      - name: Build with cargo, as the launcher does
+        run: cargo build --release --manifest-path native-overlay/leonida-map-tracker/Cargo.toml --target-dir "$RUNNER_TEMP/target"
+
+      - name: Lay it out as the launcher does
+        run: native-overlay/leonida-map-tracker/tests/stage_like_launcher.sh "$RUNNER_TEMP/target/release/libleonida_map_tracker.so" "$RUNNER_TEMP/launcher-mod"
+
+      - name: Smoke test of the launcher's build
+        run: MOD_DIR="$RUNNER_TEMP/launcher-mod" native-overlay/leonida-map-tracker/tests/smoke.sh
+
+      - name: Keep the built mod
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: leonida-map-tracker-pengvin
+          path: native-overlay/leonida-map-tracker/dist/
+          retention-days: 7

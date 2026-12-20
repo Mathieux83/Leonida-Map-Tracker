@@ -1,12 +1,12 @@
 # Leonida-Map-Tracker — documentation technique
 
-**Version `1.22`**, par Dimouch-Mod — édition française de Leonida Interactive Map, version dérivée, **basée sur le projet original LeonidaInteractiveMap 1.0.0** (licence MIT, © LeonidaInteractiveMap Contributors ; voir `LICENSE` et `docs/README-upstream.md`). Ce n'est pas le projet original et il n'est pas maintenu par ses auteurs.
+**Version `1.33`**, par Dimouch-Mod — édition française de Leonida Interactive Map, version dérivée, **basée sur le projet original LeonidaInteractiveMap 1.0.0** (licence MIT, © LeonidaInteractiveMap Contributors ; voir `LICENSE` et `docs/README-upstream.md`). Ce n'est pas le projet original et il n'est pas maintenu par ses auteurs.
 
 Le numéro de version apparaît dans `ViceHook.log` à la ligne `Initializing LeonidaNativeMap v…`. Jusqu'à la `1.0.0-fr.14`, il reprenait celui de la base suivi de `-fr.N` ; depuis, les versions sont numérotées `1.1`, `1.2`, `1.3`. Le détail de chaque version est dans `CHANGELOG.md`.
 
 ## Environnement de test
 
-- **Édition NativeOverlay** (`LeonidaNativeMap.asi`) : les marqueurs sont projetés directement sur la carte du jeu. L'édition Standalone du projet d'origine n'a pas été modifiée ni testée.
+- **Édition NativeOverlay** (`LeonidaNativeMap.asi`) : les marqueurs sont projetés directement sur la carte du jeu. L'édition Standalone du projet d'origine (`LeonidaMap.asi`, carte dans une fenêtre à part) a été retirée du dépôt le 18 décembre 2026 : elle n'avait jamais été modifiée ni testée, et elle reste dans l'historique Git.
 - **VODKA** avec **ViceHook 0.10.0** (officiel) ou **0.3.3** (copie fournie avec Kerosene 0.11), build du jeu `1794606036` (Xbox Series 1.0.2.1). Les décalages mémoire de la caméra de carte et la synchronisation avec le jeu ne valent que pour ce build.
 - Écran ultralarge : sortie 3440 × 1440, viewport de l'interface 5160 × 2160, projection de la carte en 3840 × 2160 selon le réglage de VODKA, DPI 144 (150 %).
 - **Autres ports** : le mod ne parle qu'à ViceHook, jamais au port lui-même. Il devrait donc fonctionner partout où ViceHook tourne avec ce build du jeu ; pas testé. À regarder en premier : la ligne `verified=1` de `NativeMapCam` dans `ViceHook.log`, l'affichage par-dessus le jeu et le calage des icônes.
@@ -78,6 +78,60 @@ Les mesures et une grande partie du travail viennent de [Mathieux83](https://git
 - `setup_guide.h` : pages du guide, ouvert tout seul à la première carte d'une nouvelle installation (`setup_done=0`), puis depuis les réglages. Une installation d'avant la 1.17 n'a que la question des mises à jour.
 - `update_check.*` : la version du mod est dans `kVersion`, nulle part ailleurs dans le code. Si le joueur a dit oui (`update_check=1`), une requête `HEAD` vers `releases/latest` sur GitHub, une fois par lancement ; seule l'adresse de redirection est lue. Rien n'est téléchargé.
 
+### Allemand, thème Braise et jeux d'icônes (1.30, par corgan2222)
+
+- **Allemand** : `assets/data/lang/de.txt` et `assets/data/markers.de.json` (MapGenie, plus pour Gamersky les groupes, les catégories, les 204 événements aléatoires et les 83 easter eggs). Les noms sont ceux du jeu en allemand quand il en a un. README en allemand : `README-DE.md`.
+- **Textes de Gamersky traduisibles** : partie `"gamersky"` d'un `markers.<code>.json`, avec les mêmes parties `groups`, `categories`, `markers` et les numéros de `gamersky.json`. `applyTexts` (`map_data.cpp`) applique la partie principale à MapGenie et celle-ci à Gamersky ; `applyMarkerLanguage` remet les deux jeux de données à zéro avant. `check_translations.py`, `make_marker_template.py` et `split_marker_texts.py` gardent et vérifient cette partie.
+- **Thème Braise** (`ember`, quatrième `UiLook`) : une colonne de plus dans `ui_theme.h` (avec `paler()`), angles droits, un seul accent orange (`0xFF6A1A`). `UiRenderer::initEmber` prépare trois images (`m_dots`, `m_emberGlow`, `m_emberLine`) que `drawEmberPanel` pose sous les grands panneaux ; ce sont des images et non des pinceaux pour que la version PengVIn les dessine aussi. Les cases des catégories cochées sont orange, pas de la couleur de la catégorie.
+- **Jeux d'icônes** : réglage « Icônes » (`icon_set` : `theme`, `game`, `dots`, `dark`), séparé du thème. `Config::iconAtlas()` choisit la planche : celle du thème, `game_atlas.png`, `dots_atlas.png`, ou `ember_atlas.png` pour « Sombres ». Six planches en tout (`kIconAtlases`), toutes à la même grille que `arcade_icons.txt`. `IconAtlasManager::setStyle` devient `setAtlas`.
+- **Planches plates** : `scripts/build_icon_packs.py` les dessine depuis `scripts/data/icon_glyphs.json` (un glyphe par icône, surtout de Material Design Icons, Apache-2.0, voir `licenses/`) avec un Chrome ou un Edge sans fenêtre ; outil de préparation seulement, le mod n'en a pas besoin.
+- **Tests** : 31 réglages au lieu de 30, aller-retour de `icon_set` dans le `.ini`, « Icônes » dans les réglages qui redessinent, l'allemand dans les images des thèmes.
+
+### Mouvement de la mini-carte et flèche (1.29)
+
+- **Mouvement du HUD** (`MinimapHudSway`) : le jeu décale sa mini-carte selon la commande `PAD::GET_CONTROL_NORMAL(0, joaat("INPUT_LOOK_LR"))` (id `0xACD84A9C13C36472`), lue à chaque image du script (`PlayerTelemetry::lookLR`). Mesuré sur des captures d'écran pendant des rotations (16 images/s, flèche du jeu repérée par analyse d'image) : -27 px en x et +10 px en y à fond sur 1440 px de haut, glissé en 0,1 s. Ce décalage n'est pas dans le contexte de vue de la mini-carte (relevés à 10 Hz comparés).
+- **Calage sur la flèche** (`MinimapSnapshot::projectToFrame`) : position du joueur au moment de la rotation (`MinimapDelayBuffer::playerAt`), placée en `minimap_anchor` du cadre ; `minimap_view` ne sert plus que pour l'échelle. Délai de rotation négatif : prolongement du dernier changement de caméra (au plus 0,15 s).
+- **Guide** : pages `Minimap`, `MinimapSize`, `MinimapBlips` (les deux dernières selon la réponse) ; `minimap_asked` absent → ces pages seules, une fois (`startSetupMinimap`).
+- **Réglages du fichier seulement** : `minimap_sway` (décalage pour une rotation à fond, en hauteurs d'écran, `-0.0188 0.007` ; `0 0` le coupe), `minimap_anchor` (place de la flèche dans le cadre, `0.5 0.755`), `minimap_icon_scale` (taille des icônes du mod sur la mini-carte, 0,4 à 2, `0.78`), `menu_opacity` (opacité du menu, 0,4 à 1, `0.94`).
+
+### Taille de la mini-carte et redessin (1.28)
+
+- **Cadre** (`Config::minimapFrame`) : en unités de hauteur d'écran (`min(H, W × 9/16)`), ancré en bas à gauche. Par défaut : gauche 0,0306, largeur 0,2771, hauteur 0,1542 ; grande : 0,0292, 0,3861, 0,2139 ; marge du bas 0,0271. Mesuré en jeu en 3440 × 1440 dans les deux tailles. `minimap_rect_*` n'est écrit dans le `.ini` que s'il diffère des valeurs de la 1.27, qui valaient pour la grande taille.
+- **Redessin** (`RedrawGate`) : hors de la grande carte, l'image n'est plus « vivante » ; elle compare aussi la carte ouverte, la hauteur du joueur, la caméra d'attente, la pause, la taille de la mini-carte et la liste des objets proches.
+- **Délai de la mini-carte** (`MinimapDelayBuffer`) : les lectures de la caméra de la dernière demi-seconde, avec la position du joueur. La matrice est prise `minimap_turn_delay_ms` plus tôt (interpolée), et les icônes sont décalées du déplacement du joueur entre ce moment et `minimap_delay_ms` plus tôt (`shiftWx/Wy`). Touches Ctrl+`[` `]` (Ctrl+Maj pour la rotation) hors de la grande carte quand `minimap_mode=mod`. Les touches du délai sont prises par leur place sur le clavier, les deux à droite de P (`delay_keys.h`), et les textes qui les citent les montrent sous le nom que leur donne le clavier.
+- **Proton** : sous Wine (`wine_get_version` dans ntdll), la fenêtre copiée a pour propriétaire celle du jeu ; menu fermé, `WM_MOUSEACTIVATE` répond `MA_NOACTIVATE` et une activation rend le focus au jeu.
+
+### Mini-carte et icônes qui pâlissent (1.27)
+
+- **Mini-carte** (`minimap_cam.*`, repris du fork MIT de Logard0) : parmi les contextes de vue de la carte (`0x07BC7E60`), celui qui n'est pas `pausemap` et dont la cible fait 994 × 624 ; matrice composée comme pour la grande carte. `renderMinimapIcons` projette les points non trouvés à moins de 350 m, ramène la partie de la cible montrée par le HUD (`minimap_view`) au cadre à l'écran (`minimap_rect_*`), et coupe au cadre. Mesures faites en 3440 × 1440 contre les repères du jeu (`cursor_probe=3` : cadre, joueur, repères du jeu gardés, relevés de la vue dans `minimap_probe\`).
+- **HUD caché** : la vue de la mini-carte ne change pas en pause ; le mod la cache quand la télémétrie du script ne bouge plus depuis 0,25 s (les scripts s'arrêtent en pause), quand `IS_CINEMATIC_IDLE_CAM_RENDERING` est vrai, écran noir ou grande carte ouverte.
+- **Pâleur** (`updatePinFade`) : souris immobile `pin_rest` secondes hors d'une icône du mod → icônes à 12 %, retour au moindre mouvement de la souris ou de la carte.
+
+### Linux, taille de l'interface et icônes des déchets (1.26)
+
+- **Copie d'image** (`overlay_window.cpp`) : si `CreateSwapChainForComposition` ou DirectComposition échoue (Wine), `initGraphics` recrée la fenêtre sans `WS_EX_NOREDIRECTIONBITMAP` et dessine dans une texture D3D11 ; `presentCopy` la relit (texture `STAGING`) et la donne à la fenêtre par `UpdateLayeredWindow`. Menu ouvert, le fond est un noir d'alpha 1/255 pour que la fenêtre prenne la souris partout. `overlay_copy=1` force ce mode. Tests : `test_no_graphics.cpp` (pas de carte graphique, puis pas de DirectComposition) et la souris en mode copie dans `test_verify.cpp`.
+- **Taille de l'interface** (`ui_scale`, 0,8 à 1,5) : l'image est dessinée au DPI de la fenêtre multiplié par cette taille (`uiDpi()`), et la souris lue de même ; `renderNativeMapPins` divise le rayon des icônes par la taille pour qu'elles n'en dépendent pas.
+- **Icônes des déchets** : 11 dessins (`armchair` à `rim`) dans `scripts/data/arcade_icons.txt` (Arcade), avec leurs versions Néon et Stickers dans les planches `assets/icons`.
+- **CI** : `.github/workflows/build.yml` compile le mod et lance les deux tests sous Windows.
+
+### Coffres jaunes (1.25)
+
+- MapGenie n'a pas les coffres jaunes (contenu aléatoire). `scripts/add_yellow_boxes.py` copie ceux de Gamersky (catégorie 10296, mêmes numéros) dans le groupe Exploration de `mapgenie.json`, avec les notes de `scripts/data/yellow_boxes.txt` (anglais et français, traduites à la main), et nomme la catégorie dans `markers.fr.json` et `markers.ru.json`. `sync_map_data.py` l'appelle après chaque synchro.
+
+### Icônes, thèmes et touches (1.24)
+
+- **Icônes du mod** : `scripts/data/arcade_icons.txt` fait foi (dessins, palette, catégorie vers icône) ; `scripts/build_arcade_icons.py` en fait `assets/icons/{neon,arcade,stickers}_atlas.png` et `assets/data/arcade_icons.txt`, et `--png <dossier>` une image par icône, plus `collected.png` (pour un futur rendu par ViceHook, qui ne garde que 64 images). `IconAtlasManager::art` prend l'icône du mod quand la catégorie en a une, celle de sa source sinon.
+- **Thèmes du menu** : `ui_theme.h` dit ce que devient chaque couleur de l'interface dans chaque thème ; `UiRenderer::rgba` l'applique, `raw` garde la couleur telle quelle (icônes, familles). Formes dans `drawPanel`, `drawPillButton`, `drawValue`, `drawSection` ; écriture Consolas pour Arcade. Le test vérifie un contraste d'au moins 4,5 pour les textes.
+- **Touches réglables** : `KeyAction`, `Config::setKey`, capture dans `InputController::captureKey` ; `keyQuietUntil` empêche la même pression, reçue aussi par ViceHook, d'agir. Le contrôle à la manette a été essayé puis abandonné : ViceHook ne cache au jeu que la croix, A et B.
+- **Réglages en sections** (`settingsOpen`) et onglet Filtres rangé sous trois titres.
+
+### Affichage impossible et fiche épinglée (1.23)
+
+- **Fenêtre cachée sans ses graphismes** : sous Proton, DirectComposition manque et la fenêtre vide couvrait le jeu de blanc. `syncToGameWindow` ne la montre que si `graphicsReady()`, et `setMenuMode` refuse d'ouvrir un menu invisible, qui garderait le clavier. Nouvelles tentatives après 2 s, 4 s… jusqu'à 60 s.
+- **Repères de la mini-carte** : dessinés par le jeu, ils ne dépendent plus de `overlay_enabled`.
+- **Fiche affichée** (`activeDetailMarker`) : menu ouvert, l'icône épinglée d'abord ; menu fermé, l'icône survolée d'abord.
+- **`leonida_no_graphics_verify.exe <dossier assets>`** (`tests/test_no_graphics.cpp`) lance la vraie fenêtre hors de l'écran, avec DirectComposition refusé puis rendu.
+
 ### Souris sur la carte et TrueKeys (1.22)
 
 - **Curseur du jeu** : `native_map_cam.cpp` lit aussi le curseur propre à la carte (`vpCtx + 0x19A58`, en pixels de la projection), au centre avec une manette. `steeredMapCursor` ne le suit que si le curseur de Windows est caché ou bloqué (`windowsCursorUsable`) et que celui du jeu n'est pas au centre ; sinon rien ne change. Adresse vérifiée en jeu sous VODKA ; le suivi lui-même n'y a jamais eu à servir.
@@ -88,6 +142,8 @@ Les mesures et une grande partie du travail viennent de [Mathieux83](https://git
 
 - `safe_file.h` : `progress.json`, le `.ini`, `filters.txt` et `presets.txt` sont écrits dans un fichier `.tmp`, poussés sur le disque, puis échangés. La progression remplacée devient `progress.json.bak`. Un fichier tenu par un autre programme n'est jamais pris pour un fichier absent : rien n'est écrit par-dessus, et sa lecture est retentée toutes les cinq secondes pour la progression.
 - Progression abîmée : copie gardée sous `progress.json.damaged-<date>`, puis clés encore lisibles et copie de secours réunies. Un marqueur décoché juste avant peut revenir.
+- Progression disparue (`progress.json` absent, `progress.json.bak` présent) : la copie de secours est reprise et réécrite comme progression. Sans les deux fichiers, c'est une nouvelle installation.
+- Copies datées (`ProgressStore::keepDatedCopy`, appelée au chargement) : `backups\progress-AAAAMMJJ.json`, une par jour, faite au premier lancement du jour quand la progression a été lue normalement et n'est pas vide ; les cinq dernières sont gardées. Le mod ne les relit jamais, et ne supprime que les fichiers qui portent exactement ce nom.
 - `single_instance.h` : une seule copie du mod par jeu (mutex et événement nommés d'après le processus). La plus récente demande à l'autre de s'arrêter et démarre ensuite. Avec ViceHook 0.10.0 et plus, `unloadHandlerRegister` retire aussi les repères de la mini-carte ; avec une version plus ancienne, des repères en double peuvent rester jusqu'au prochain chargement. Une copie d'avant la 1.20 ne sait pas céder la place : le joueur est prévenu.
 - Autre sauvegarde chargée (`SaveWatch`, `PassFinds` dans `game_sync.h`) : joueur absent un instant, total du 100 % qui baisse ou bondit, ou plus de quatre trouvailles d'un coup. Ce que le jeu déclare alors est relu comme au premier chargement, sans cochage par position.
 - `game_build.h` : sur un autre build que celui connu, la carte et la téléportation sont coupées et le joueur est prévenu.
@@ -111,6 +167,14 @@ Le mod demande au jeu de poser ses propres repères sur les objets non collecté
 - Catalogue de recherche : avec `minimap_blip_catalog=1` dans le `.ini`, le mod pose une fois par session, autour du joueur, les noms de `data/minimap_catalog.txt` (12 par cercle, à 40, 80, 120 et 160 m, dans le sens des aiguilles d'une montre à partir du nord), pendant cinq minutes, et note dans `ViceHook.log` l'emplacement de chacun. Le jeu ne permettant pas de relire l'icône d'un repère, c'est le seul moyen de savoir si un nom d'icône existe.
 - Fonctions du jeu utilisées, sur la version 1794606036 uniquement : `BLIP_ADD_FOR_COORDS(style, position)`, `DOES_BLIP_EXIST(repère)`, `REMOVE_BLIP(adresse du repère)`. La dernière lit le repère à l'adresse fournie puis le met à zéro (vérifié dans le code du jeu), il faut donc lui passer une adresse et non la valeur.
 - Si le jeu refuse un repère, la fonction s'arrête pour la session et l'écrit dans `ViceHook.log`.
+- **Icônes du mod sous VISE** (`vise_icons.h`, `icon_pixels.h`) : quand `vise_core.dll` est chargé, `ViseMapIcons::attach` prend la table de VISE (`vise_core_get_gameui_api`, en-têtes copiés dans `native-overlay/src/vise/`, MIT). Le fil de dessin lit la planche du thème en pixels (`loadPictureRgba`, WIC, Windows seulement) et découpe l'icône de chaque catégorie (`ownRect`) ; le fil du jeu en fait une image (`map_sprite_add`, RGBA, `FRAME_NONE`) et un style (`map_style_add`, parent : celui des planques) une fois par session, nommés `leonida_<thème>_<empreinte FNV-1a de la catégorie>`, et pose le repère avec ce style au lieu de la règle de `minimap_icons.txt` (pas de `SET_BLIP_SPRITE`). VISE garde 64 noms d'images et 64 de styles pour tous les mods : le mod en prend 40 au plus, les catégories suivantes gardent l'icône du jeu. `VISE_ERR_UNAVAILABLE` (jeu pas prêt) : redemandé au tour suivant ; `VISE_ERR_NOT_SUPPORTED` : coupé pour la session. À la sortie (`leaveGame`), les repères sont retirés, puis les styles et les images rendus. `vise_icons=0` dans le `.ini` garde les icônes du jeu. Le menu et le guide disent « icônes du mod » et conseillent ce mode quand VISE est là (`viseFound`). Sous ViceHook 0.24, `mapSpriteAdd` ne montre l'image du mod que sur la mini-carte (icône de banque sur la grande carte, [issue 86 de ViceHook](https://github.com/0x000NULL/vicehook/issues/86)) : pas utilisé pour l'instant.
+
+### Itinéraire et tournée (1.33)
+
+- Touche `route_key` (U) : `InputController::performRoute`. La destination du jeu est posée par le fil du jeu (`SharedBridge::requestRoute`, `HUD::_SET_NEW_WAYPOINT_AT_COORD` 0x43D5F41AED047FF0 : x, y, z en flottants puis 0) et effacée par `SET_WAYPOINT_OFF` ; `IS_WAYPOINT_ACTIVE` et `_GET_WAYPOINT_COORDS` sont relus toutes les 10 images dans la télémétrie (`waypointActive`, `waypointWx/Wy`). Le jeu arrête les scripts des mods pendant sa carte : une destination demandée depuis la carte est posée à sa fermeture.
+- En jeu, le plus proche non trouvé des filtres (`MapDataStore::nearestUncollectedRef`) ; sur la carte, le marqueur de la fiche. Sous VISE, les touches reçues par ViceHook arrivent après la fermeture de la carte : la touche n'est prise par ce chemin que carte ouverte ; en jeu, seulement par la lecture directe (`GetAsyncKeyState`).
+- Suivi (`followRoute`) : l'objet trouvé (`collectedCached`), le plus proche restant de sa catégorie (`route_next`) ; une destination du joueur à plus de 15 m de la nôtre arrête le suivi.
+- Tournée (`Maj` + U, `startTour`) : `route_plan.h` choisit les plus proches (et les ordonne : glouton puis 2-opt, méthode de CompletionistVI) ; en cours de route, `goToTourStop` prend toujours le plus proche des arrêts restants depuis le joueur ; arrêt suivant si trouvé, ou atteint (`kTourReachM` 40 m) puis quitté (`kTourLeftM` 90 m) ; `tour_length` 5 à 20.
 
 ## Reprendre ce qui a été collecté avant le mod
 
@@ -238,6 +302,19 @@ Lancé depuis la racine du dépôt, il compare aussi les textes aux relevés de 
 
 Le programme de vérification (`native-overlay/tests/test_verify.cpp`) contrôle la configuration, la projection (dont les cas ultralarges), la synchronisation caméra, les données françaises, le suivi de collecte, les fichiers de langue (lecture, repli sur l'anglais, contrôles des contributions, textes de la 1.4 inchangés en anglais, français et chinois, textes des marqueurs par langue), la table des objets du jeu (familles, ensembles, compteurs de catégorie), le rattrapage au chargement (correspondances apprises, familles et catégories entières), le choix des objets proches pour la mini-carte, les règles d'icônes et d'étiquettes, et un rendu Direct2D hors écran. Il ne modifie ni `progress.json` ni le `.ini`.
 
+### PengVIn (Linux natif, expérimental)
+
+PengVIn fait tourner le même build du jeu nativement sous Linux et charge des mods natifs (`.so`). `native-overlay/leonida-map-tracker/` compile les sources de `native-overlay/src` **sans les modifier** contre des en-têtes Windows de remplacement (`include/`) et une couche qui fait avec l'interface de PengVIn ce que le mod demande à Windows et à ViceHook (`src/`) : le script de ViceHook devient une fibre de PengVIn, les natives passent par `natives.invoke`, les `__try` par `memory_ext.run_guarded`, la fenêtre du mod prend le focus exclusif de PengVIn quand le menu est ouvert, et chaque image Direct2D est enregistrée (triangles en pixels avec un bord d'un pixel qui s'efface, pour l'anticrénelage ; textes) puis dessinée par le rappel `overlay` de PengVIn.
+
+Prérequis : g++ 12 ou plus récent (ou clang++ 15).
+
+```sh
+native-overlay/leonida-map-tracker/build.sh
+native-overlay/leonida-map-tracker/tests/smoke.sh
+```
+
+Le dossier du mod est `native-overlay/leonida-map-tracker/dist/leonida-map-tracker` (`mod.toml`, `libleonida_map_tracker.so`, `fonts/`, `LeonidaMap/`). Le test lance le mod sans le jeu dans un faux PengVIn, ouvre le menu avec `N`, vérifie qu'il dessine, qu'il prend et rend le focus et qu'il s'arrête vite, et laisse l'image du menu dans `native-overlay/leonida-map-tracker/build/smoke_menu.rgba`. La CI le compile et le lance sous Ubuntu à côté de la compilation Windows. Détails et licences (l'en-tête de PengVIn est sous GPL-3.0-or-later) : [native-overlay/leonida-map-tracker/README.md](native-overlay/leonida-map-tracker/README.md).
+
 ## Installer
 
 1. Fermer le jeu (le `.asi` est verrouillé tant qu'il tourne).
@@ -256,7 +333,7 @@ Ne pas toucher aux réglages graphiques du jeu ni aux autres mods pour corriger 
 | O | Afficher ou masquer les marqueurs |
 | C | Marquer le point survolé comme collecté |
 | G | Se téléporter au point survolé |
-| Tab | Changer de source (MapGenie, Gamersky, les deux) ; `quick_source_key` dans le fichier de réglages (1.22) |
+| Tab | Changer de source (MapGenie, Gamersky, les deux) ; toutes ces touches se changent dans le menu, onglet Réglages |
 | [ / ] | Ajuster le délai de synchronisation (±5 ms) ; coupe le délai automatique (`auto_sync` dans le `.ini`) |
 
 ## Outils de recherche
@@ -269,11 +346,20 @@ Désactivés par défaut, à activer dans `LeonidaNativeMap.ini` le temps d'une 
 | `cursor_probe=1` | dessine sur la grande carte le centre de la carte (cyan) et le point visé (magenta), qui est sous le sélecteur de la manette |
 | `cursor_probe=2` | en plus, relève dans `cursor_probe.txt` ce qui change dans les objets de la carte |
 | `stat_probe=1` | lit une fois les statistiques du jeu listées dans `data/stat_probe.txt` (cascades, points de méditation, compteurs ; fichier produit par `scripts/make_stat_probe.py --save-garage <checkout>`) et écrit les réponses dans `stat_probe_results.txt`, avec un résumé par famille dans `ViceHook.log`. Relit ensuite toutes les cinq secondes les activités (lignes `act.` : courses, défis, drones, stands de tir, distributeurs, labos) et ajoute chaque changement à `stat_watch.txt`, avec la position et le trajet du joueur. Rien n'est coché |
+| `cursor_probe=3` | **compilation locale seulement** : en plus, copie chaque seconde la mémoire du radar dans `minimap_probe\NNN.bin` (400 fichiers au plus, environ 44 Mo) et garde les repères du jeu à côté des icônes du mod, pour les aligner |
+| `cursor_probe=4` | **compilation locale seulement** : idem dix fois par seconde (1200 fichiers au plus, environ 131 Mo, heures dans `times.txt`), et relève la rotation de la mini-carte à chaque lecture dans `minimap_probe\track.csv` (200 000 lignes au plus) |
 | fichier `probe_names.txt` | interroge le jeu sur chaque nom ou code (`0x…`) et écrit ses réponses dans `probe_results.txt` |
+
+## Communauté
+
+Viens parler du mod sur le **[serveur Fluxer](https://fluxer.gg/3ryuSGXq)** : annonces, aide, bugs, idées, développement et traductions. Les bugs peuvent toujours être signalés dans les [issues](https://github.com/dimouch-design/Leonida-Map-Tracker/issues).
 
 ## Contributeurs
 
 - [Mathieux83](https://github.com/Mathieux83) (Star_Lore) : affichage plus rapide de la grande carte ([pull request 4](https://github.com/dimouch-design/Leonida-Map-Tracker/pull/4), [pull request 6](https://github.com/dimouch-design/Leonida-Map-Tracker/pull/6)), départ de la carte plus doux et zoom sans à-coups ([signalement 5](https://github.com/dimouch-design/Leonida-Map-Tracker/issues/5)) et installation avec VISE ([signalement 2](https://github.com/dimouch-design/Leonida-Map-Tracker/issues/2)).
+- [Logard0](https://github.com/Logard0) : téléportation plus sûre, délai de synchronisation automatique, interface en russe et lecture de la caméra de la mini-carte (1.27), repris de [Leonida-Map-Tracker-3D](https://github.com/Logard0/Leonida-Map-Tracker-3D).
+- [mario-ttide](https://github.com/mario-ttide) : la version PengVIn, le mod en mod Linux natif ([pull request 13](https://github.com/dimouch-design/Leonida-Map-Tracker/pull/13)).
+- [corgan2222](https://github.com/corgan2222) : la traduction allemande, le thème Braise et les trois jeux d'icônes ([pull request 14](https://github.com/dimouch-design/Leonida-Map-Tracker/pull/14)).
 
 ## Non versionné
 

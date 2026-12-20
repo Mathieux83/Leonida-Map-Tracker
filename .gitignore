@@ -15,7 +15,6 @@ out/
 # Runtime config, progress & online tile cache
 *.ini
 progress.json
-assets/tiles/cache/
 __pycache__/
 *.pyc
 .DS_Store
@@ -25,3 +24,10 @@ Thumbs.db
 build-fr/*
 !build-fr/compile-local.cmd
 *.obj
+
+# PengVIn: laid out by build.rs for the launcher (native-overlay/leonida-map-tracker/Cargo.toml), from assets/ and licenses/
+native-overlay/leonida-map-tracker/LeonidaMap/
+native-overlay/leonida-map-tracker/licenses/
+native-overlay/leonida-map-tracker/LICENSE
+native-overlay/leonida-map-tracker/target/
+native-overlay/leonida-map-tracker/Cargo.lock

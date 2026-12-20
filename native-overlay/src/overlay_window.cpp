@@ -6,11 +6,14 @@
 #include "overlay_style.h"
 #include "key_conflicts.h"
 #include "vicehook_dyn.h"
+#include "tile_manager.h"
+#include "icon_pixels.h"
 #include <windowsx.h>
 #include <shellapi.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <unordered_map>
 
@@ -84,7 +87,16 @@ void OverlayWindow::start(HINSTANCE hInst, const std::filesystem::path& baseDir,
     m_state.texts.load(m_state.langDir(), m_state.cfg.uiLanguage);
 
     m_cleanupDone.store(false, std::memory_order_release);
-    m_thread = std::thread([this]() { threadMain(); });
+    m_thread = std::thread([this]() {
+        // An error that escapes (a file, memory) stops the overlay, not the game: uncaught, it would end the process
+        try {
+            threadMain();
+        } catch (const std::exception& e) {
+            vh::log("Overlay stopped by an error: %s", e.what());
+        } catch (...) {
+            vh::log("Overlay stopped by an unknown error");
+        }
+    });
 }
 
 void OverlayWindow::stop(bool insideDllMain) {
@@ -100,6 +112,18 @@ void OverlayWindow::stop(bool insideDllMain) {
         if (m_thread.joinable()) m_thread.join();
     }
 }
+
+namespace {
+constexpr UINT kMsgGiveFocusBack = WM_APP + 1;
+
+bool runningUnderWine() {
+    static const bool wine = [] {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        return ntdll && GetProcAddress(ntdll, "wine_get_version") != nullptr;
+    }();
+    return wine;
+}
+}  // namespace
 
 HWND OverlayWindow::findGameWindow() const {
     if (m_gameHwnd && IsWindow(m_gameHwnd) && IsWindowVisible(m_gameHwnd)) {
@@ -121,23 +145,47 @@ bool OverlayWindow::createOverlayHwnd() {
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.lpszClassName = kOverlayClassName;
 
-    m_wndClass = RegisterClassExW(&wc);
-    if (!m_wndClass && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-        vh::log("RegisterClassExW failed: %lu", GetLastError());
-        return false;
+    if (!m_wndClass) {  // a second window (copy mode) uses the same class
+        m_wndClass = RegisterClassExW(&wc);
+        if (!m_wndClass && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+            vh::log("RegisterClassExW failed: %lu", GetLastError());
+            return false;
+        }
     }
 
-    m_hwnd = CreateWindowExW(overlayExStyle(false), kOverlayClassName, L"LeonidaNativeMapOverlay",
+    // Copied window (Proton, #8): owned by the game's window, as ViceHook does under Wine. X11 then gets
+    // WM_TRANSIENT_FOR and keeps the window above the game; without an owner it stays behind it.
+    // Only there: on Windows a window owned by another thread's window shares its input queue with the game.
+    HWND owner = m_copyMode && runningUnderWine() && m_gameHwnd && IsWindow(m_gameHwnd) ? m_gameHwnd : nullptr;
+    m_hwnd = CreateWindowExW(overlayExStyle(false, m_copyMode), kOverlayClassName, L"LeonidaNativeMapOverlay",
                              WS_POPUP, 0, 0, m_width, m_height,
-                             nullptr, nullptr, m_hInst, this);
-    if (m_hwnd) applyOverlayStyle(m_hwnd, false);
+                             owner, nullptr, m_hInst, this);
+    if (m_hwnd) applyOverlayStyle(m_hwnd, false, m_copyMode);
     return m_hwnd != nullptr;
 }
 
 bool OverlayWindow::initGraphics(int width, int height) {
-    if (createGraphics(width, height)) return true;
+    if (createGraphics(width, height)) return m_graphicsSeen = true;
     releaseGraphics();  // nothing half made is ever drawn with
+    if (!m_copyMode && m_compositionMissing) {
+        vh::log("Overlay: no DirectComposition here (Wine or Proton?), the picture is copied to the window instead");
+        if (switchToCopyMode() && createGraphics(width, height)) return m_graphicsSeen = true;
+        releaseGraphics();
+    }
     return false;
+}
+
+bool OverlayWindow::switchToCopyMode() {
+    releaseGraphics();
+    m_copyMode = true;
+    if (m_hwnd) {
+        m_replacingWindow = true;
+        DestroyWindow(m_hwnd);
+        m_replacingWindow = false;
+        m_hwnd = nullptr;
+    }
+    m_visible = false;
+    return createOverlayHwnd();
 }
 
 bool OverlayWindow::createGraphics(int width, int height) {
@@ -159,46 +207,52 @@ bool OverlayWindow::createGraphics(int width, int height) {
     }
 
     if (FAILED(m_d3dDevice.As(&m_dxgiDevice))) return false;
-    Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
-    Microsoft::WRL::ComPtr<IDXGIFactory2> factory;
-    if (FAILED(m_dxgiDevice->GetAdapter(&adapter))) return false;
-    if (FAILED(adapter->GetParent(IID_PPV_ARGS(&factory)))) return false;
+    m_compositionMissing = false;
+    if (!m_copyMode) {
+        Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
+        Microsoft::WRL::ComPtr<IDXGIFactory2> factory;
+        if (FAILED(m_dxgiDevice->GetAdapter(&adapter))) return false;
+        if (FAILED(adapter->GetParent(IID_PPV_ARGS(&factory)))) return false;
 
-    DXGI_SWAP_CHAIN_DESC1 scDesc{};
-    scDesc.Width = static_cast<UINT>(m_width);
-    scDesc.Height = static_cast<UINT>(m_height);
-    scDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    scDesc.SampleDesc.Count = 1;
-    scDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    scDesc.BufferCount = 2;
-    scDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-    scDesc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
-    scDesc.Scaling = DXGI_SCALING_STRETCH;
-    scDesc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        DXGI_SWAP_CHAIN_DESC1 scDesc{};
+        scDesc.Width = static_cast<UINT>(m_width);
+        scDesc.Height = static_cast<UINT>(m_height);
+        scDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        scDesc.SampleDesc.Count = 1;
+        scDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        scDesc.BufferCount = 2;
+        scDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+        scDesc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+        scDesc.Scaling = DXGI_SCALING_STRETCH;
+        scDesc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
 
-    m_swapChainFlags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
-    if (FAILED(factory->CreateSwapChainForComposition(m_dxgiDevice.Get(), &scDesc, nullptr, &m_swapChain))) {
-        scDesc.Flags = 0;
-        m_swapChainFlags = 0;
+        m_swapChainFlags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
         if (FAILED(factory->CreateSwapChainForComposition(m_dxgiDevice.Get(), &scDesc, nullptr, &m_swapChain))) {
-            return false;
+            scDesc.Flags = 0;
+            m_swapChainFlags = 0;
+            if (FAILED(factory->CreateSwapChainForComposition(m_dxgiDevice.Get(), &scDesc, nullptr, &m_swapChain))) {
+                m_compositionMissing = true;
+                return false;
+            }
         }
-    }
 
-    if (m_swapChainFlags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) {
-        Microsoft::WRL::ComPtr<IDXGISwapChain2> sc2;
-        if (SUCCEEDED(m_swapChain.As(&sc2))) {
-            sc2->SetMaximumFrameLatency(1);
-            m_frameLatencyWaitable = sc2->GetFrameLatencyWaitableObject();
+        if (m_swapChainFlags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) {
+            Microsoft::WRL::ComPtr<IDXGISwapChain2> sc2;
+            if (SUCCEEDED(m_swapChain.As(&sc2))) {
+                sc2->SetMaximumFrameLatency(1);
+                m_frameLatencyWaitable = sc2->GetFrameLatencyWaitableObject();
+            }
         }
-    }
 
-    if (FAILED(DCompositionCreateDevice(m_dxgiDevice.Get(), IID_PPV_ARGS(&m_dcompDevice)))) return false;
-    if (FAILED(m_dcompDevice->CreateTargetForHwnd(m_hwnd, TRUE, &m_dcompTarget))) return false;
-    if (FAILED(m_dcompDevice->CreateVisual(&m_dcompVisual))) return false;
-    m_dcompVisual->SetContent(m_swapChain.Get());
-    m_dcompTarget->SetRoot(m_dcompVisual.Get());
-    m_dcompDevice->Commit();
+        m_compositionMissing = true;  // until the last step of it
+        if (FAILED(DCompositionCreateDevice(m_dxgiDevice.Get(), IID_PPV_ARGS(&m_dcompDevice)))) return false;
+        if (FAILED(m_dcompDevice->CreateTargetForHwnd(m_hwnd, TRUE, &m_dcompTarget))) return false;
+        if (FAILED(m_dcompDevice->CreateVisual(&m_dcompVisual))) return false;
+        m_dcompVisual->SetContent(m_swapChain.Get());
+        m_dcompTarget->SetRoot(m_dcompVisual.Get());
+        m_dcompDevice->Commit();
+        m_compositionMissing = false;
+    }
 
     D2D1_FACTORY_OPTIONS opts{};
     if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1),
@@ -206,13 +260,14 @@ bool OverlayWindow::createGraphics(int width, int height) {
     if (FAILED(m_d2dFactory->CreateDevice(m_dxgiDevice.Get(), &m_d2dDevice))) return false;
     if (FAILED(m_d2dDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &m_d2dCtx))) return false;
 
-    if (!resizeSwapChain(m_width, m_height)) return false;
+    if (!(m_copyMode ? createCopyTargets(m_width, m_height) : resizeSwapChain(m_width, m_height))) return false;
 
     m_icons.init(m_state.baseDir, m_d2dCtx.Get());
     return m_ui.init(m_d2dFactory.Get(), m_d2dCtx.Get());
 }
 
 bool OverlayWindow::resizeSwapChain(int width, int height) {
+    if (m_copyMode) return createCopyTargets(width, height);
     m_redraw.reset();
     if (!m_swapChain || !m_d2dCtx) return false;
     m_width = std::max(64, width);
@@ -242,6 +297,101 @@ bool OverlayWindow::resizeSwapChain(int width, int height) {
     return true;
 }
 
+namespace {
+void releaseCopyBitmap(HDC& dc, HBITMAP& bitmap, HGDIOBJ& old, void*& bits) {
+    if (dc && old) SelectObject(dc, old);
+    if (bitmap) DeleteObject(bitmap);
+    if (dc) DeleteDC(dc);
+    dc = nullptr;
+    bitmap = nullptr;
+    old = nullptr;
+    bits = nullptr;
+}
+}  // namespace
+
+bool OverlayWindow::createCopyTargets(int width, int height) {
+    m_redraw.reset();
+    if (!m_d3dDevice || !m_d2dCtx) return false;
+    m_width = std::max(64, width);
+    m_height = std::max(64, height);
+
+    m_d2dCtx->SetTarget(nullptr);
+    m_d2dTarget.Reset();
+    m_copyTexture.Reset();
+    m_copyStaging.Reset();
+    releaseCopyBitmap(m_copyDc, m_copyBitmap, m_copyOldBitmap, m_copyBits);
+
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = static_cast<UINT>(m_width);
+    td.Height = static_cast<UINT>(m_height);
+    td.MipLevels = 1;
+    td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(m_d3dDevice->CreateTexture2D(&td, nullptr, &m_copyTexture))) return false;
+    td.Usage = D3D11_USAGE_STAGING;
+    td.BindFlags = 0;
+    td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    if (FAILED(m_d3dDevice->CreateTexture2D(&td, nullptr, &m_copyStaging))) return false;
+
+    Microsoft::WRL::ComPtr<IDXGISurface> surface;
+    if (FAILED(m_copyTexture.As(&surface))) return false;
+
+    UINT dpi = GetDpiForWindow(m_hwnd);
+    if (dpi < 72 || dpi > 384) dpi = 96;
+    m_dpi = static_cast<float>(dpi);
+
+    D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+        m_dpi, m_dpi);
+    if (FAILED(m_d2dCtx->CreateBitmapFromDxgiSurface(surface.Get(), &bp, &m_d2dTarget))) return false;
+    m_d2dCtx->SetTarget(m_d2dTarget.Get());
+    m_d2dCtx->SetDpi(m_dpi, m_dpi);
+
+    // The window's copy: premultiplied BGRA, top row first, as UpdateLayeredWindow wants it
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+    bi.bmiHeader.biWidth = m_width;
+    bi.bmiHeader.biHeight = -m_height;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    HDC screen = GetDC(nullptr);
+    m_copyDc = CreateCompatibleDC(screen);
+    ReleaseDC(nullptr, screen);
+    if (!m_copyDc) return false;
+    m_copyBitmap = CreateDIBSection(m_copyDc, &bi, DIB_RGB_COLORS, &m_copyBits, nullptr, 0);
+    if (!m_copyBitmap || !m_copyBits) return false;
+    m_copyOldBitmap = SelectObject(m_copyDc, m_copyBitmap);
+    return true;
+}
+
+bool OverlayWindow::presentCopy() {
+    if (!m_copyTexture || !m_copyStaging || !m_copyBits || !m_hwnd) return false;
+    m_d3dCtx->CopyResource(m_copyStaging.Get(), m_copyTexture.Get());
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (FAILED(m_d3dCtx->Map(m_copyStaging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+    const size_t rowBytes = static_cast<size_t>(m_width) * 4;
+    auto* dst = static_cast<uint8_t*>(m_copyBits);
+    const auto* src = static_cast<const uint8_t*>(mapped.pData);
+    for (int y = 0; y < m_height; ++y) {
+        std::memcpy(dst + static_cast<size_t>(y) * rowBytes, src + static_cast<size_t>(y) * mapped.RowPitch, rowBytes);
+    }
+    m_d3dCtx->Unmap(m_copyStaging.Get(), 0);
+
+    POINT from{0, 0};
+    SIZE size{m_width, m_height};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    static int failures = 0;
+    if (!UpdateLayeredWindow(m_hwnd, nullptr, nullptr, &size, m_copyDc, &from, 0, &blend, ULW_ALPHA) && failures++ < 3) {
+        vh::log("Overlay: the picture could not be given to the window (%lu)", GetLastError());
+    }
+    return true;
+}
+
 void OverlayWindow::releaseGraphics() {
     m_ui.shutdown();
     m_icons.shutdown();
@@ -252,6 +402,9 @@ void OverlayWindow::releaseGraphics() {
     m_swapChainFlags = 0;
     m_latencyTokenConsumed = false;
     m_d2dTarget.Reset();
+    m_copyTexture.Reset();
+    m_copyStaging.Reset();
+    releaseCopyBitmap(m_copyDc, m_copyBitmap, m_copyOldBitmap, m_copyBits);
     m_d2dCtx.Reset();
     m_d2dDevice.Reset();
     m_d2dFactory.Reset();
@@ -266,6 +419,10 @@ void OverlayWindow::releaseGraphics() {
 
 void OverlayWindow::setMenuMode(bool open) {
     if (m_state.menuOpen == open) return;
+    if (open && !graphicsReady()) {  // an unseen menu would keep the keyboard
+        if (!m_graphicsSeen) vh::notify(MapDataStore::wideToUtf8(m_state.texts.text("game.no_graphics")));
+        return;
+    }
     m_state.menuOpen = open;
     m_state.searchFocused = false;
     m_state.leavePresetEditing();
@@ -276,7 +433,7 @@ void OverlayWindow::setMenuMode(bool open) {
     }
 
     if (!m_hwnd) return;
-    applyOverlayStyle(m_hwnd, open);
+    applyOverlayStyle(m_hwnd, open, m_copyMode);
     if (open) {
         ShowWindow(m_hwnd, SW_SHOW);
         SetWindowPos(m_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED);
@@ -305,9 +462,10 @@ void OverlayWindow::syncToGameWindow() {
         setMenuMode(false);
     }
 
-    bool needDraw = m_state.nativeMap.active || m_state.menuOpen ||
+    bool needDraw = m_state.nativeMap.active || m_state.menuOpen || m_state.minimapSnap.active ||
                     m_state.cfg.showNearbyHud || m_state.toastTimer > 0.0;
-    bool shouldShow = ourProcActive && needDraw;
+    // Without its graphics the window is not see-through but white, over the whole game (Proton, #8)
+    bool shouldShow = ourProcActive && needDraw && graphicsReady();
     if (shouldShow != m_visible) {
         ShowWindow(m_hwnd, shouldShow ? (m_state.menuOpen ? SW_SHOW : SW_SHOWNOACTIVATE) : SW_HIDE);
         m_visible = shouldShow;
@@ -367,6 +525,11 @@ void OverlayWindow::threadMain() {
     double minimapNextSec = 0.0;
     bool minimapPublished = false;
     std::vector<MapDataStore::NearbyMarker> minimapNear;
+    // Under VISE: the theme's atlas as pixels, and each category's icon cut from it once
+    std::vector<uint8_t> viseAtlas;
+    int viseAtlasW = 0, viseAtlasH = 0, viseAtlasIndex = -1;
+    bool viseAtlasRead = false;
+    std::unordered_map<std::string, std::shared_ptr<const IconPixels>> viseIcons;
     // Marker -> its game item, for the text of the game's card on the blip
     std::unordered_map<std::string, std::pair<char, uint32_t>> itemOfKey;
     for (const auto& item : gameItems.items()) {
@@ -392,6 +555,13 @@ void OverlayWindow::threadMain() {
     }
     if (m_bridge) {
         m_mapCam.init(m_bridge->gameBase, m_bridge->gameVersion);
+        m_minimapCam.init(m_mapCam.base(), m_mapCam.verified());
+    }
+    std::string trueKeysShared;  // still to be told, once per installation
+    if (trueKeysIn(possibleGameDirs())) {
+        const std::string shared = keysSharedWithTrueKeys(m_state.cfg);
+        vh::log("TrueKeys is installed, keys used by both mods: %s", shared.empty() ? "none" : shared.c_str());
+        if (!m_state.cfg.trueKeysTold) trueKeysShared = shared;
     }
     std::string trueKeysShared;  // still to be told, once per installation
     if (trueKeysIn(possibleGameDirs())) {
@@ -415,6 +585,7 @@ void OverlayWindow::threadMain() {
         return;
     }
 
+    m_copyMode = m_state.cfg.overlayCopy;  // forced by the .ini, to try that mode on Windows
     if (!createOverlayHwnd()) {
         CoUninitialize();
         return;
@@ -427,10 +598,10 @@ void OverlayWindow::threadMain() {
         initH = std::max(360, static_cast<int>(cr.bottom - cr.top));
     }
 
-    if (!initGraphics(initW, initH)) vh::log("Overlay: the graphics could not be prepared, tried again every two seconds");
+    if (!initGraphics(initW, initH)) vh::log("Overlay: the graphics could not be prepared, no map or menu from this mod until they are");
 
-    vh::log("LeonidaNativeMap overlay ready (%dx%d, DPI=%.0f, waitable=%d, syncDelay=%dms). Menu=%s, Toggle=%s",
-            m_width, m_height, m_dpi, m_frameLatencyWaitable ? 1 : 0, m_state.cfg.syncDelayMs,
+    vh::log("LeonidaNativeMap overlay ready (%dx%d, DPI=%.0f, waitable=%d, copy=%d, syncDelay=%dms). Menu=%s, Toggle=%s",
+            m_width, m_height, m_dpi, m_frameLatencyWaitable ? 1 : 0, m_copyMode ? 1 : 0, m_state.cfg.syncDelayMs,
             m_state.cfg.menuKeyName.c_str(), m_state.cfg.overlayToggleKeyName.c_str());
 
     auto lastTime = std::chrono::steady_clock::now();
@@ -445,6 +616,7 @@ void OverlayWindow::threadMain() {
     int drawLogs = 0;
     UpdateCheck updates;
     bool updatesAsked = false, updateTold = false;
+    bool settingsTold = !m_state.cfg.unread && !m_state.cfg.unreadable;  // the .ini held or unreadable: said once
     double mapOpenSec = 0.0;  // how long the map has been open
     bool setupOffered = false;
     CollectNotice collectNotice;
@@ -454,9 +626,19 @@ void OverlayWindow::threadMain() {
     bool wasOverlayOpen = false;
     AutoSyncDelay autoSync;
     bool frameGen = false;
+#ifdef LMAP_RESEARCH
+    double radarProbeSec = 0.0;
+#endif
+    uint64_t lastTick = 0;
+    double lastTickSec = 0.0;
+#ifdef LMAP_RESEARCH
+    int radarProbes = 0;
+#endif
     double frameGenCheckSec = 0.0;
 
-    double graphicsRetrySec = 0.0, progressRetrySec = 0.0, playedSec = 0.0;
+    // Less and less often, up to a minute: a system that cannot show the overlay would make a device each time for nothing
+    constexpr double kGraphicsWaitSec = 2.0, kGraphicsMaxWaitSec = 60.0;
+    double graphicsWaitSec = kGraphicsWaitSec, graphicsRetrySec = 0.0, progressRetrySec = 0.0, playedSec = 0.0;
     bool unsupportedTold = false, oldCopy = false, oldCopyTold = false;
     double oldCopyNextSec = 0.0;
     if (m_bridge) m_state.unsupportedGame = unsupportedGameBuild(m_bridge->gameVersion);
@@ -507,6 +689,7 @@ void OverlayWindow::threadMain() {
         // the game reports complete, can be ticked then.
         if (m_bridge) {
             if (m_state.menuOpen) m_state.gameProgress = m_bridge->readGameProgress();
+            m_state.viseFound = m_bridge->viseIcons.load(std::memory_order_acquire);
             foundHashes.clear();
             m_bridge->takeFound(foundHashes);
             foundAt.clear();
@@ -617,24 +800,38 @@ void OverlayWindow::threadMain() {
             progressRetrySec = nowSec + 5.0;
             m_state.data.retryProgressSave();
         }
+        if (!settingsTold && overlayOpen() && m_state.toastTimer <= 0.0) {
+            settingsTold = true;
+            m_state.showToast(m_state.texts.text(m_state.cfg.unread ? "settings_file.locked" : "settings_file.unreadable"), 8.0);
+        }
         if (m_state.data.progressNotice != MapDataStore::ProgressNotice::None && overlayOpen() && m_state.toastTimer <= 0.0) {
             const auto notice = std::exchange(m_state.data.progressNotice, MapDataStore::ProgressNotice::None);
+            const wchar_t* said = m_state.texts.text(MapDataStore::progressNoticeKey(notice));
             wchar_t text[200];
-            std::swprintf(text, 200, m_state.texts.text("progress_file.recovered"), m_state.data.progressRecovered);
-            m_state.showToast(notice == MapDataStore::ProgressNotice::Recovered ? std::wstring(text)
-                              : std::wstring(m_state.texts.text(notice == MapDataStore::ProgressNotice::Lost ? "progress_file.lost" : "progress_file.not_saved")), 8.0);
+            if (notice == MapDataStore::ProgressNotice::Recovered || notice == MapDataStore::ProgressNotice::Restored) {
+                std::swprintf(text, 200, said, m_state.data.progressRecovered);
+                said = text;
+            }
+            m_state.showToast(said, 8.0);
         }
         // On a build without the map, the message comes while playing: that is when an update is needed
         const bool canTell = mapOpenSec > 0.5 || (m_state.unsupportedGame && playedSec > 15.0);
         if (!m_state.newerVersion.empty() && !updateTold && canTell && m_state.toastTimer <= 0.0) {
             updateTold = true;
             m_state.showToast(m_state.texts.text("update.available") + m_state.newerVersion +
-                              L"  ·  [" + MapDataStore::utf8ToWide(m_state.cfg.menuKeyName) + L"]", 5.0);
+                              L"  ·  [" + m_state.actionLabel(KeyAction::Menu) + L"]", 5.0);
         }
         // New installation: the guide comes by itself with the first map
         if (!m_state.cfg.setupDone && !setupOffered && mapOpenSec > 0.8 && m_visible && !m_state.menuOpen) {
             setupOffered = true;
             startSetup(m_state, false);
+            setMenuMode(true);
+        }
+        // An installation from before 1.29: the minimap's pages, once, the same way
+        if (m_state.cfg.setupDone && !m_state.cfg.minimapAsked && !setupOffered && mapOpenSec > 0.8 && m_visible &&
+            !m_state.menuOpen && !m_state.setupOpen) {
+            setupOffered = true;
+            startSetupMinimap(m_state);
             setMenuMode(true);
         }
         // A message still up when the map closes would keep the window over the game
@@ -666,6 +863,92 @@ void OverlayWindow::threadMain() {
         }
 
         PlayerTelemetry tel = m_bridge ? m_bridge->readTelemetry() : PlayerTelemetry{};
+        // The game's minimap, only when the mod draws on it (not while the pause map is open)
+        // The game's scripts stop in its pause menu: no new telemetry for a while means the HUD is hidden
+        if (tel.tickCount != lastTick) {
+            lastTick = tel.tickCount;
+            lastTickSec = nowSec;
+        }
+        m_state.gamePaused = nowSec - lastTickSec > 0.25;
+        if (m_state.cfg.minimapMode == MinimapMode::Mod && m_state.cfg.overlayEnabled && !m_state.nativeMap.active &&
+            tel.valid && !tel.screenFadedOut && !tel.idleCam && !m_state.gamePaused) {
+            MinimapSnapshot fresh;
+            m_minimapCam.poll(tel.wx, tel.wy, tel.wz, fresh);
+            if (fresh.active) {
+                m_state.refreshMinimapNear(nowSec, tel.wx, tel.wy);
+                m_minimapDelay.push(nowSec, fresh, tel.wx, tel.wy);
+                m_minimapDelay.sample(nowSec, m_state.cfg.minimapTurnDelayMs, m_state.minimapSnap);
+                m_minimapDelay.playerShift(nowSec, m_state.cfg.minimapDelayMs, m_state.minimapSnap.shiftWx,
+                                           m_state.minimapSnap.shiftWy, m_state.cfg.minimapTurnDelayMs);
+                m_state.minimapSnap.hasPlayer = m_minimapDelay.playerAt(nowSec, m_state.cfg.minimapTurnDelayMs,
+                                                                        m_state.minimapSnap.playerWx, m_state.minimapSnap.playerWy);
+                m_minimapSway.update(nowSec, tel.lookLR, m_state.cfg.minimapSwayX, m_state.cfg.minimapSwayY,
+                                     m_state.minimapSnap.hudX, m_state.minimapSnap.hudY);
+            } else {
+                m_minimapDelay.clear();
+                m_minimapSway.reset();
+                m_state.minimapSnap = fresh;
+            }
+#ifdef LMAP_RESEARCH
+            // Research (cursor_probe=4): the minimap's turn at every read, to model how the HUD sways with it
+            if (m_state.cfg.cursorProbe >= 4 && fresh.active) {
+                static std::ofstream track;
+                static int trackLines = 0;
+                if (!track.is_open() && trackLines == 0) {
+                    std::error_code ec;
+                    std::filesystem::create_directories(m_state.baseDir / "minimap_probe", ec);
+                    track.open(m_state.baseDir / "minimap_probe" / "track.csv", std::ios::trunc);
+                }
+                if (track.is_open() && trackLines < 200000) {
+                    SYSTEMTIME lt{};
+                    GetLocalTime(&lt);
+                    const auto& c = fresh.fullComposite.c;
+                    char line[320];
+                    std::snprintf(line, sizeof(line),
+                                  "%02d:%02d:%02d.%03d,%.4f,%.5f,%.5f,%.2f,%.2f,%.4f,%.3f\n",
+                                  lt.wHour, lt.wMinute, lt.wSecond, lt.wMilliseconds, nowSec, c[0][0], c[0][1], tel.wx, tel.wy,
+                                  tel.camHeadingRad, tel.lookLR);
+                    track << line;
+                    if (++trackLines % 200 == 0) track.flush();
+                }
+            }
+            // Research (cursor_probe=3): the radar's viewport context every second, to find what says the HUD is hidden;
+            // 4: ten times a second, to find where the HUD moves the minimap while the camera turns
+            const bool fastProbe = m_state.cfg.cursorProbe >= 4;
+            if (m_state.cfg.cursorProbe >= 3 && m_state.minimapSnap.active && nowSec >= radarProbeSec &&
+                radarProbes < (fastProbe ? 1200 : 400)) {
+                radarProbeSec = nowSec + (fastProbe ? 0.1 : 1.0);
+                static std::vector<uint8_t> bytes(0x1AC00);
+                if (m_minimapCam.dumpViewport(bytes.data(), bytes.size())) {
+                    std::error_code ec;
+                    std::filesystem::create_directories(m_state.baseDir / "minimap_probe", ec);
+                    char name[64];
+                    std::snprintf(name, sizeof(name), fastProbe ? "%04d.bin" : "%03d.bin", radarProbes++);
+                    std::ofstream(m_state.baseDir / "minimap_probe" / name, std::ios::binary)
+                        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+                    if (fastProbe) {
+                        const bool first = radarProbes == 1;  // times.txt names the files of this run only
+                        SYSTEMTIME lt{};
+                        GetLocalTime(&lt);
+                        char when[32];
+                        std::snprintf(when, sizeof(when), "%02d:%02d:%02d.%03d", lt.wHour, lt.wMinute, lt.wSecond, lt.wMilliseconds);
+                        std::ofstream(m_state.baseDir / "minimap_probe" / "times.txt", first ? std::ios::trunc : std::ios::app)
+                            << name << " " << when << "\n";
+                    } else {
+                        vh::log("Minimap probe %s", name);
+                    }
+                }
+            }
+#endif
+        } else {
+            m_minimapDelay.clear();
+            m_minimapSway.reset();  // or the minimap would jump when it comes back
+            m_state.minimapSnap = MinimapSnapshot{};
+        }
+        if (m_bridge) {
+            m_bridge->minimapIcons.store(m_state.cfg.minimapMode == MinimapMode::Mod && m_state.cfg.overlayEnabled,
+                                         std::memory_order_relaxed);
+        }
         if (probeOut.is_open() && probeLines < 3000 && nowSec >= probeNextSec) {
             probeNextSec = nowSec + 0.2;
             if (m_state.nativeMap.active && m_mapCam.readObjects(probeCam.data(), probeMgr.data(), kProbeBytes)) {
@@ -703,18 +986,48 @@ void OverlayWindow::threadMain() {
         // Minimap blips: nearest uncollected markers, refreshed about once a second
         if (m_bridge && nowSec >= minimapNextSec) {
             minimapNextSec = nowSec + 1.0;
-            const bool wanted = m_state.cfg.minimapBlips > 0 && m_state.cfg.overlayEnabled && tel.valid;
+            // Drawn by the game: they need neither this window nor the markers on the map
+            // Research (cursor_probe=3, in a build made with LMAP_RESEARCH): the game's blips stay beside the mod's
+            // icons, to line them up
+            const bool wanted = (m_state.cfg.minimapMode == MinimapMode::Game || m_state.cfg.cursorProbe >= 3) &&
+                                m_state.cfg.minimapBlips > 0 && tel.valid;
             if (wanted) {
                 m_state.data.nearestUncollected(m_state.cfg.source, tel.wx, tel.wy,
                                                 static_cast<double>(m_state.cfg.minimapBlipRange),
                                                 static_cast<size_t>(m_state.cfg.minimapBlips), minimapNear);
                 std::vector<SharedBridge::MinimapTarget> targets;
                 targets.reserve(minimapNear.size());
+                // Under VISE the blips get the mod's own icons, those of the chosen theme
+                const bool viseOn = m_state.cfg.viseIcons && m_bridge->viseIcons.load(std::memory_order_acquire);
+                const int atlasIndex = m_state.cfg.iconAtlas();
+                const std::string atlasName = Config::iconAtlasName(atlasIndex);
+                if (viseOn && viseAtlasIndex != atlasIndex) {
+                    viseAtlasIndex = atlasIndex;
+                    viseIcons.clear();
+                    viseAtlasRead = loadPictureRgba(m_state.baseDir / "icons" / (atlasName + "_atlas.png"), viseAtlas,
+                                                    viseAtlasW, viseAtlasH);
+                    vh::log("Minimap blips: the mod's icons through VISE, atlas %s %s (%dx%d)", atlasName.c_str(),
+                            viseAtlasRead ? "read" : "NOT read", viseAtlasW, viseAtlasH);
+                }
                 for (const auto& n : minimapNear) {
                     const MinimapIconRule* rule = iconRules.match(n.category ? n.category->name : std::string(),
                                                                   n.group ? n.group->name : std::string());
                     SharedBridge::MinimapTarget t;
                     t.id = std::hash<std::string>{}(n.progressKey);
+                    if (viseOn && viseAtlasRead && n.category && n.category->ownRect.valid()) {
+                        const std::string name = viseIconName(atlasName, n.category->name);
+                        auto& icon = viseIcons[name];
+                        if (!icon) {
+                            auto cut = std::make_shared<IconPixels>();
+                            const IconRect& r = n.category->ownRect;
+                            if (cutIconPixels(viseAtlas, viseAtlasW, viseAtlasH, r.x, r.y, r.w, r.h, *cut)) icon = std::move(cut);
+                        }
+                        if (icon) {
+                            t.icon = icon;
+                            t.iconName = name;
+                            t.id = std::hash<std::string>{}(n.progressKey + "|" + name);  // another theme: other blips
+                        }
+                    }
                     t.wx = n.wx;
                     t.wy = n.wy;
                     const auto item = itemOfKey.find(n.progressKey);
@@ -736,7 +1049,7 @@ void OverlayWindow::threadMain() {
         }
         if (m_bridge) {
             m_bridge->typingText.store(m_state.menuOpen && m_state.typingText(), std::memory_order_release);
-            m_input.updateFrame(m_state, *m_bridge, tel, m_gameHwnd, m_dpi, dt);
+            m_input.updateFrame(m_state, *m_bridge, tel, m_gameHwnd, uiDpi(), dt);
         }
 
         if (!m_visible) m_redraw.reset();
@@ -745,11 +1058,16 @@ void OverlayWindow::threadMain() {
             drawn = leftAsIs = 0;
         }
         if (!m_d2dCtx && nowSec >= graphicsRetrySec) {
-            graphicsRetrySec = nowSec + 2.0;
-            if (initGraphics(m_width, m_height)) vh::log("Overlay: graphics ready again");
-            else if (m_state.menuOpen) setMenuMode(false);  // an invisible menu would keep the keyboard
+            graphicsRetrySec = nowSec + graphicsWaitSec;
+            if (initGraphics(m_width, m_height)) {
+                graphicsWaitSec = kGraphicsWaitSec;
+                vh::log("Overlay: graphics ready again");
+            } else {
+                graphicsWaitSec = std::min(graphicsWaitSec * 2.0, kGraphicsMaxWaitSec);
+                if (m_state.menuOpen) setMenuMode(false);  // an invisible menu would keep the keyboard
+            }
         }
-        const bool ready = m_visible && m_d2dCtx && m_swapChain;
+        const bool ready = m_visible && graphicsReady();
         if (ready && !m_redraw.needed(nowSec, m_state, tel, m_width, m_height) && !m_ui.pictureUnfinished()) {
             ++leftAsIs;
             LARGE_INTEGER due{};
@@ -758,10 +1076,14 @@ void OverlayWindow::threadMain() {
             else Sleep(4);
         } else if (ready) {
             if (m_state.nativeMap.active) ++drawn;
-            float viewW = static_cast<float>(m_width) * (96.0f / m_dpi);
-            float viewH = static_cast<float>(m_height) * (96.0f / m_dpi);
+            const float dpi = uiDpi();
+            m_d2dCtx->SetDpi(dpi, dpi);
+            float viewW = static_cast<float>(m_width) * (96.0f / dpi);
+            float viewH = static_cast<float>(m_height) * (96.0f / dpi);
+            // A copied window lets the mouse through where it is see-through: the open menu takes it everywhere
+            m_ui.setBackdrop(m_copyMode && m_state.menuOpen ? 1.0f / 255.0f : 0.0f);
             m_ui.render(m_d2dCtx.Get(), m_state, m_icons, tel, viewW, viewH);
-            HRESULT hr = m_swapChain->Present(1, 0);
+            HRESULT hr = m_copyMode ? (presentCopy() ? S_OK : E_FAIL) : m_swapChain->Present(1, 0);
             if (SUCCEEDED(hr)) {
                 m_latencyTokenConsumed = false;
             } else {
@@ -802,7 +1124,7 @@ LRESULT CALLBACK OverlayWindow::wndProcStatic(HWND hwnd, UINT msg, WPARAM wParam
 }
 
 LRESULT OverlayWindow::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    auto pxToDip = [this](int px) -> float { return static_cast<float>(px) * (96.0f / m_dpi); };
+    auto pxToDip = [this](int px) -> float { return static_cast<float>(px) * (96.0f / uiDpi()); };
 
     switch (msg) {
         case WM_CLOSE:
@@ -813,7 +1135,27 @@ LRESULT OverlayWindow::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY:
-            PostQuitMessage(0);
+            // Not asked for (under Wine the game's window owns this one, and goes with it): said in the log, or
+            // the map and menu would stop without a trace
+            if (!m_replacingWindow && m_running.load() && (!m_bridge || !m_bridge->shutdownRequested.load())) {
+                vh::log("Overlay: its window was closed from outside (the game's window recreated?), map and menu stop until the game restarts");
+            }
+            if (!m_replacingWindow) PostQuitMessage(0);
+            return 0;
+        case WM_MOUSEACTIVATE:
+            if (!m_state.menuOpen) return MA_NOACTIVATE;
+            break;
+        case WM_ACTIVATE:
+            // Menu closed, the window must not keep the focus: gamescope gives it to the owned copied window
+            // (#8). The game gets it back once this message is done.
+            if (LOWORD(wParam) != WA_INACTIVE && !m_state.menuOpen && m_gameHwnd) {
+                PostMessageW(hwnd, kMsgGiveFocusBack, 0, 0);
+            }
+            break;
+        case kMsgGiveFocusBack:
+            if (!m_state.menuOpen && m_gameHwnd && IsWindow(m_gameHwnd) && GetForegroundWindow() == hwnd) {
+                SetForegroundWindow(m_gameHwnd);
+            }
             return 0;
         case WM_SETCURSOR:
             if (m_state.menuOpen) {

@@ -69,16 +69,18 @@ bool Dataset::loadFromJson(const std::filesystem::path& path, MapSource src, con
     worldGridW = 0;
     worldGridH = 0;
 
-    std::ifstream f(path, std::ios::binary);
-    if (!f.is_open()) {
-        vh::log("Data file not found: %s", MapDataStore::wideToUtf8(path.wstring()).c_str());
+    // Held by another program at launch (antivirus, sync): waited for, not taken as missing. The log names the
+    // file only: the full path holds the Windows user name, and players paste this log in their reports
+    std::string text;
+    const FileRead read = readWholeFile(path, text, 2000);
+    const std::string name = MapDataStore::pathToUtf8(path.filename());
+    if (read != FileRead::Read) {
+        vh::log(read == FileRead::Absent ? "Data file not found: %s" : "Data file held by another program: %s", name.c_str());
         return false;
     }
-    std::ostringstream ss;
-    ss << f.rdbuf();
     Json root;
-    if (!Json::parse(ss.str(), root) || !root.isObject()) {
-        vh::log("Failed to parse JSON: %s", MapDataStore::wideToUtf8(path.wstring()).c_str());
+    if (!Json::parse(text, root) || !root.isObject()) {
+        vh::log("Failed to parse JSON: %s", name.c_str());
         return false;
     }
 
@@ -335,6 +337,27 @@ void Dataset::queryRect(double minTx, double minTy, double maxTx, double maxTy, 
     }
 }
 
+int MapDataStore::loadOwnIcons(const std::filesystem::path& path) {
+    std::ifstream f(path);
+    int served = 0;
+    std::string line;
+    while (std::getline(f, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream words(line);
+        std::string source;
+        int id = 0;
+        IconRect r;
+        if (!(words >> source >> id >> r.x >> r.y >> r.w >> r.h) || !r.valid() || r.x < 0 || r.y < 0) continue;
+        if (source != "mg" && source != "gs") continue;
+        Dataset& ds = source == "mg" ? mapgenie : gamersky;
+        const auto it = ds.catIdToIndex.find(id);
+        if (it == ds.catIdToIndex.end()) continue;
+        ds.categories[it->second].ownRect = r;
+        ++served;
+    }
+    return served;
+}
+
 bool MapDataStore::loadAll(const std::filesystem::path& baseDir) {
     progressPath = baseDir / "progress.json";
     const ProgressLoad read = progress.load(progressPath);
@@ -342,12 +365,22 @@ bool MapDataStore::loadAll(const std::filesystem::path& baseDir) {
         progressNotice = progress.collected.empty() ? ProgressNotice::Lost : ProgressNotice::Recovered;
         progressRecovered = static_cast<int>(progress.collected.size());
         vh::log("Progress: progress.json was damaged, a copy of it was kept beside it; %d marker(s) recovered", progressRecovered);
+    } else if (read == ProgressLoad::Restored) {
+        progressNotice = ProgressNotice::Restored;
+        progressRecovered = static_cast<int>(progress.collected.size());
+        vh::log("Progress: progress.json was gone, its backup progress.json.bak is taken back; %d marker(s) recovered", progressRecovered);
     } else if (read == ProgressLoad::Locked) {
         m_progressUnsaved = true;  // read, then saved, as soon as it can be
         vh::log("Progress: progress.json is held by another program, nothing is written over it");
     }
+    // After a file found damaged, the copies of the days before are worth more than what was saved of it
+    if ((read == ProgressLoad::Read || read == ProgressLoad::Restored) && !progress.collected.empty() &&
+        ProgressStore::keepDatedCopy(progressPath, ProgressStore::today())) {
+        vh::log("Progress: copy of the day kept in the backups folder");
+    }
     bool ok1 = gamersky.loadFromJson(baseDir / "data" / "gamersky.json", MapSource::Gamersky, progress);
     bool ok2 = mapgenie.loadFromJson(baseDir / "data" / "mapgenie.json", MapSource::MapGenie, progress);
+    vh::log("Own icons: %d categories", loadOwnIcons(baseDir / "data" / "arcade_icons.txt"));
     filtersPath = baseDir / "filters.txt";
     if (loadFilters(filtersPath)) vh::log("Filters restored from filters.txt");
     presetsPath = baseDir / "presets.txt";
@@ -405,6 +438,8 @@ bool MapDataStore::loadFilters(const std::filesystem::path& path) {
     if (read != FileRead::Read) return false;
     std::istringstream f(content);
     std::map<std::string, bool> states;  // "<source>\t<group>\t<category>" -> shown
+    std::map<std::string, std::string> lines;  // the same key -> the line as read
+    m_otherFilterLines.clear();
     std::string line;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -416,16 +451,23 @@ bool MapDataStore::loadFilters(const std::filesystem::path& path) {
         }
         parts.push_back(line.substr(start));
         if (parts.size() != 4 || (parts[1] != "0" && parts[1] != "1")) continue;
-        states[parts[0] + '\t' + parts[2] + '\t' + parts[3]] = parts[1] == "1";
+        const std::string key = parts[0] + '\t' + parts[2] + '\t' + parts[3];
+        states[key] = parts[1] == "1";
+        lines[key] = line;
     }
     for (Dataset* ds : {&gamersky, &mapgenie}) {
         const std::string prefix = std::string(filterSourceName(ds->source)) + '\t';
         for (auto& c : ds->categories) {
             if (c.groupIndex < 0 || c.groupIndex >= static_cast<int>(ds->groups.size())) continue;
-            auto it = states.find(prefix + ds->groups[c.groupIndex].name + '\t' + c.name);
+            const std::string key = prefix + ds->groups[c.groupIndex].name + '\t' + c.name;
+            auto it = states.find(key);
             if (it != states.end()) c.enabled = it->second;
+            lines.erase(key);
         }
     }
+    // Categories not loaded this time (a data file held at launch, an update that renamed one): kept as they
+    // were, so the next save does not forget them
+    for (auto& [key, kept] : lines) m_otherFilterLines.push_back(std::move(kept));
     return true;
 }
 
@@ -440,6 +482,7 @@ bool MapDataStore::saveFilters(const std::filesystem::path& path) const {
                   << ds->groups[c.groupIndex].name << '\t' << c.name << '\n';
             }
         }
+        for (const auto& kept : m_otherFilterLines) f << kept << '\n';
     });
 }
 
@@ -528,12 +571,36 @@ bool MapDataStore::presetShown(int idx) const {
     return presets[idx].gamersky == shownCategories(gamersky) && presets[idx].mapgenie == shownCategories(mapgenie);
 }
 
+// Names and texts of one source, as a language file gives them
+static void applyTexts(Dataset& ds, const Json& from) {
+    if (const Json* names = from.get("groups"); names && names->isObject()) {
+        for (auto& g : ds.groups) {
+            if (const Json* t = names->get(g.name); t && t->isString()) g.wnameLocal = MapDataStore::utf8ToWide(t->str);
+        }
+    }
+    if (const Json* names = from.get("categories"); names && names->isObject()) {
+        for (auto& c : ds.categories) {
+            if (const Json* t = names->get(c.name); t && t->isString()) c.wnameLocal = MapDataStore::utf8ToWide(t->str);
+        }
+    }
+    if (const Json* texts = from.get("markers"); texts && texts->isObject()) {
+        for (auto& m : ds.markers) {
+            const Json* entry = texts->get(std::to_string(m.id));
+            if (!entry || !entry->isObject()) continue;
+            m.wtitleLocal = MapDataStore::utf8ToWide(entry->getString("title"));
+            m.wdescLocal = MapDataStore::utf8ToWide(entry->getString("desc"));
+        }
+    }
+}
+
 bool MapDataStore::applyMarkerLanguage(const std::filesystem::path& dataDir, const std::string& code) {
-    for (auto& g : mapgenie.groups) g.wnameLocal.clear();
-    for (auto& c : mapgenie.categories) c.wnameLocal.clear();
-    for (auto& m : mapgenie.markers) {
-        m.wtitleLocal.clear();
-        m.wdescLocal.clear();
+    for (auto* ds : {&mapgenie, &gamersky}) {
+        for (auto& g : ds->groups) g.wnameLocal.clear();
+        for (auto& c : ds->categories) c.wnameLocal.clear();
+        for (auto& m : ds->markers) {
+            m.wtitleLocal.clear();
+            m.wdescLocal.clear();
+        }
     }
     if (code.empty()) return false;
     std::ifstream f(dataDir / ("markers." + code + ".json"), std::ios::binary);
@@ -545,24 +612,9 @@ bool MapDataStore::applyMarkerLanguage(const std::filesystem::path& dataDir, con
         vh::log("Failed to parse JSON: markers.%s.json", code.c_str());
         return false;
     }
-    if (const Json* names = root.get("groups"); names && names->isObject()) {
-        for (auto& g : mapgenie.groups) {
-            if (const Json* t = names->get(g.name); t && t->isString()) g.wnameLocal = utf8ToWide(t->str);
-        }
-    }
-    if (const Json* names = root.get("categories"); names && names->isObject()) {
-        for (auto& c : mapgenie.categories) {
-            if (const Json* t = names->get(c.name); t && t->isString()) c.wnameLocal = utf8ToWide(t->str);
-        }
-    }
-    if (const Json* texts = root.get("markers"); texts && texts->isObject()) {
-        for (auto& m : mapgenie.markers) {
-            const Json* entry = texts->get(std::to_string(m.id));
-            if (!entry || !entry->isObject()) continue;
-            m.wtitleLocal = utf8ToWide(entry->getString("title"));
-            m.wdescLocal = utf8ToWide(entry->getString("desc"));
-        }
-    }
+    applyTexts(mapgenie, root);
+    // Some ids exist in both sources: Gamersky has its own part of the file
+    if (const Json* part = root.get("gamersky"); part && part->isObject()) applyTexts(gamersky, *part);
     return true;
 }
 
@@ -697,6 +749,47 @@ void MapDataStore::nearestUncollected(MapSource activeSource, double wx, double 
         out.resize(maxCount);
     }
     std::sort(out.begin(), out.end(), nearer);
+}
+
+MarkerRef MapDataStore::nearestUncollectedRef(MapSource activeSource, double wx, double wy, MapSource onlySource,
+                                              int onlyCat, const MarkerRef& skip, double* outDist) const {
+    MarkerRef best;
+    double bestDist = 0.0;
+    for (const Dataset* ds : {&gamersky, &mapgenie}) {
+        if (!ds->loaded) continue;
+        if (onlyCat >= 0 ? ds->source != onlySource
+                         : (activeSource != MapSource::Both && activeSource != ds->source)) continue;
+        for (int idx = 0; idx < static_cast<int>(ds->markers.size()); ++idx) {
+            const Marker& m = ds->markers[idx];
+            if (m.collectedCached || m.catIndex < 0 || m.catIndex >= static_cast<int>(ds->categories.size())) continue;
+            if (onlyCat >= 0 ? m.catIndex != onlyCat : !ds->categories[m.catIndex].enabled) continue;
+            const MarkerRef ref{ds->source, idx};
+            if (ref == skip) continue;
+            const double dist = std::hypot(m.wx - wx, m.wy - wy);
+            if (!best.valid() || dist < bestDist) {
+                best = ref;
+                bestDist = dist;
+            }
+        }
+    }
+    if (outDist) *outDist = bestDist;
+    return best;
+}
+
+void MapDataStore::uncollectedRefs(MapSource activeSource, MapSource onlySource, int onlyCat,
+                                   std::vector<MarkerRef>& out) const {
+    out.clear();
+    for (const Dataset* ds : {&gamersky, &mapgenie}) {
+        if (!ds->loaded) continue;
+        if (onlyCat >= 0 ? ds->source != onlySource
+                         : (activeSource != MapSource::Both && activeSource != ds->source)) continue;
+        for (int idx = 0; idx < static_cast<int>(ds->markers.size()); ++idx) {
+            const Marker& m = ds->markers[idx];
+            if (m.collectedCached || m.catIndex < 0 || m.catIndex >= static_cast<int>(ds->categories.size())) continue;
+            if (onlyCat >= 0 ? m.catIndex != onlyCat : !ds->categories[m.catIndex].enabled) continue;
+            out.push_back({ds->source, idx});
+        }
+    }
 }
 
 int MapDataStore::markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk) {

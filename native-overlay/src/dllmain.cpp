@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include "vise_icons.h"
 #include "game_build.h"
 #include "game_sync.h"
 #include "overlay_window.h"
@@ -25,7 +26,9 @@ namespace {
 
 HMODULE g_module = nullptr;
 lmap::SharedBridge g_bridge;
-lmap::OverlayWindow g_overlay;
+// Never destroyed: when the game ends, Windows has already stopped the overlay thread, maybe in the middle of
+// a draw, and releasing its graphics objects then (under the loader lock) can hang or crash the game on exit
+lmap::OverlayWindow& g_overlay = *new lmap::OverlayWindow;
 std::atomic<bool> g_registered{false};
 
 std::filesystem::path resolvePluginDataDir(HMODULE mod) {
@@ -53,10 +56,26 @@ void onViceHookKey(DWORD key, WORD /*repeats*/, BYTE /*scanCode*/, BOOL /*isExte
             g_bridge.quickTeleportRequested.store(true, std::memory_order_release);
         } else if (cfg.quickSourceKey != 0 && key == cfg.quickSourceKey) {
             g_bridge.quickSourceRequested.store(true, std::memory_order_release);
-        } else if (key == VK_OEM_4) {
+        } else if (cfg.routeKey != 0 && key == cfg.routeKey) {
+            // Only on the map: under VISE the keys come through here once the game's scripts run again, after the
+            // map has closed, and the same press would then ask for the nearest marker. While playing, the overlay
+            // reads the key itself.
+            g_bridge.routeKeyRequested.store(true, std::memory_order_release);
+        } else if (const lmap::DelayKeys delay = lmap::delayKeys(); key == delay.minus) {
             g_bridge.syncDelayNudge.fetch_sub(1, std::memory_order_relaxed);
-        } else if (key == VK_OEM_6) {
+        } else if (key == delay.plus) {
             g_bridge.syncDelayNudge.fetch_add(1, std::memory_order_relaxed);
+        }
+    } else if (g_bridge.minimapIcons.load(std::memory_order_relaxed) &&
+               !g_bridge.menuOpen.load(std::memory_order_relaxed) && (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0) {
+        // While playing, only with Ctrl: the keys alone are too easily pressed by mistake, and the delay is saved
+        const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+        auto& nudge = shift ? g_bridge.minimapTurnNudge : g_bridge.minimapDelayNudge;
+        const lmap::DelayKeys delay = lmap::delayKeys();
+        if (key == delay.minus) {
+            nudge.fetch_sub(1, std::memory_order_relaxed);
+        } else if (key == delay.plus) {
+            nudge.fetch_add(1, std::memory_order_relaxed);
         }
     }
 }
@@ -266,6 +285,7 @@ bool blipExists(int handle) {
 ActiveTeleport g_teleport;
 std::vector<LiveBlip> g_blips;
 std::vector<int> g_catalogBlips;
+lmap::ViseMapIcons g_viseIcons;  // the mod's icons on those blips, under VISE only
 
 // On the script thread, waits for nothing: before ViceHook unloads the plugin, or when another copy takes over.
 void leaveGame() {
@@ -278,9 +298,10 @@ void leaveGame() {
     for (const int handle : g_catalogBlips) if (blipExists(handle)) removeBlip(handle);
     g_blips.clear();
     g_catalogBlips.clear();
+    g_viseIcons.releaseAll();  // after their blips
 }
 
-void scriptMain() {
+void scriptLoop() {
     using namespace vh::natives;
     uint64_t ticks = 0;
 
@@ -294,7 +315,7 @@ void scriptMain() {
     // This code stays in memory until the game ends: its overlay thread may outlive an unload
     HMODULE pinned = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-                       reinterpret_cast<LPCWSTR>(&scriptMain), &pinned);
+                       reinterpret_cast<LPCWSTR>(&scriptLoop), &pinned);
 
     g_bridge.gameBase = vh::api().getGameBase ? vh::api().getGameBase() : nullptr;
     g_bridge.gameVersion = vh::api().getGameVersion ? vh::api().getGameVersion() : 0u;
@@ -304,11 +325,15 @@ void scriptMain() {
             lmap::kVersion,
             reinterpret_cast<unsigned long long>(g_bridge.gameBase),
             g_bridge.gameVersion,
-            lmap::MapDataStore::wideToUtf8(dataDir.wstring()).c_str());
+            // The folder it sits in (mods, plugins...) and its own, not the whole path: it holds the Windows user
+            // name, and players paste this log in their reports
+            lmap::MapDataStore::pathToUtf8(dataDir.parent_path().filename() / dataDir.filename()).c_str());
     g_overlay.start(g_module, dataDir, &g_bridge);
 
     bool hasCamRot = vh::nativeAvailable(ID_GET_GAMEPLAY_CAM_ROT);
     bool hasFade   = vh::nativeAvailable(ID_IS_SCREEN_FADED_OUT);
+    const bool hasIdleCam = vh::nativeAvailable(ID_IS_CINEMATIC_IDLE_CAM_RENDERING);
+    const bool hasLook = vh::nativeAvailable(ID_GET_CONTROL_NORMAL);
     bool hasSpeed  = vh::nativeAvailable(ID_GET_ENTITY_SPEED);
     bool hasInVeh  = vh::nativeAvailable(ID_IS_PED_SITTING_IN_ANY_VEHICLE);
 
@@ -414,18 +439,18 @@ void scriptMain() {
     const bool progressOk = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(ID_STAT_ID_GET_FLOAT);
     if (!progressOk) vh::log("100%% checklist: not available with this version of the game");
     size_t progressCursor = 0;
-    uint64_t progressResumeTick = 0;
+    uint64_t progressResumeMs = 0;
     lmap::GameProgress progressRead;
     float progressLogged = -1.0f;
     size_t statCursor = 0;
     bool statBaselineDone = false;
-    uint64_t statResumeTick = 0;
+    uint64_t statResumeMs = 0;
     size_t statLastLogged = static_cast<size_t>(-1);
     std::vector<std::pair<double, double>> recentPath;  // one point a second, about two minutes
-    uint64_t pathNextTick = 0;
+    uint64_t pathNextMs = 0;
     const bool hasCharacterInventory = vh::nativeAvailable(ID_INVENTORY_GET_CHARACTER_ID);
     size_t opCursor = 0, kitCursor = 0;
-    uint64_t extraResumeTick = 0;
+    uint64_t extraResumeMs = 0;
     bool extraSummaryLogged = false;
     size_t extraLastTotal = 0;
     uint32_t inventoryIds[4] = {0, 0, 0, 0};
@@ -466,7 +491,7 @@ void scriptMain() {
     // the player is and went (a race starts far from its end).
     lmap::StatWatch statWatch;
     size_t watchCursor = 0;
-    uint64_t watchResumeTick = 0;
+    uint64_t watchResumeMs = 0;
     bool watchStarted = false;
     std::vector<std::string> watchChanges;
     std::vector<std::pair<double, double>> watchPath;
@@ -508,9 +533,21 @@ void scriptMain() {
     const bool hasBlips = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(ID_BLIP_ADD_FOR_COORDS) &&
                           vh::nativeAvailable(ID_REMOVE_BLIP) && vh::nativeAvailable(ID_DOES_BLIP_EXIST);
     vh::log("Minimap blips: game natives %s", hasBlips ? "available" : "not available on this build");
+    // Routes: the four destination natives, checked on the known build only
+    const bool hasRoute = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(ID_SET_NEW_WAYPOINT_AT_COORD) &&
+                          vh::nativeAvailable(ID_SET_WAYPOINT_OFF) && vh::nativeAvailable(ID_IS_WAYPOINT_ACTIVE) &&
+                          vh::nativeAvailable(ID_GET_WAYPOINT_COORDS);
+    g_bridge.routesAvailable.store(hasRoute, std::memory_order_release);
+    bool waypointActive = false;
+    double waypointWx = 0.0, waypointWy = 0.0;
+    if (hasBlips && g_viseIcons.attach()) {
+        g_bridge.viseIcons.store(true, std::memory_order_release);
+        vh::log("Minimap blips: VISE found, the blips can show the mod's own icons");
+    }
+    std::string viseLoggedError;
     size_t scanCursor = 0;
     bool scanBaselineDone = false;  // first full pass: what was already found before this session
-    uint64_t scanResumeTick = 0;
+    uint64_t scanResumeMs = 0;
     uint64_t pedValidTicks = 0;
     ActiveTeleport& teleport = g_teleport;
     lmap::SaveWatch saveWatch;
@@ -532,6 +569,9 @@ void scriptMain() {
 
     while (!g_bridge.shutdownRequested.load(std::memory_order_relaxed)) {
         ++ticks;
+        // The pauses and the path are counted in time: in frames they shrank as the frame rate rose (a path of
+        // "60 seconds" was 15 at 120 frames a second)
+        const uint64_t nowMs = GetTickCount64();
 
         // 1. While Control Menu is open, block keyboard input to the game (controller untouched)
         if (g_bridge.menuOpen.load(std::memory_order_acquire)) {
@@ -557,6 +597,12 @@ void scriptMain() {
         lmap::PlayerTelemetry tel{};
         tel.tickCount = ticks;
         tel.screenFadedOut = hasFade ? (isScreenFadedOut() != FALSE) : false;
+        tel.idleCam = hasIdleCam && isIdleCamRendering() != FALSE;
+        if (hasLook) {
+            static const uint32_t lookLR = lmap::joaat("INPUT_LOOK_LR");
+            const float v = getControlNormal(0, lookLR);
+            tel.lookLR = std::isfinite(v) ? std::clamp(v, -1.0f, 1.0f) : 0.0f;
+        }
 
         vh::Ped ped = playerPedId();
         if (ped.valid() && doesEntityExist(ped)) {
@@ -571,6 +617,32 @@ void scriptMain() {
                 tel.speedMs = hasSpeed ? getEntitySpeed(ped) : 0.0f;
                 tel.inVehicle = hasInVeh ? (isPedSittingInAnyVehicle(ped) != FALSE) : false;
             }
+        }
+        // Routes: the game's destination, asked for by the overlay and read back for it
+        if (hasRoute) {
+            lmap::RouteRequest route;
+            if (g_bridge.takeRoute(route)) {
+                if (route.clear) {
+                    setWaypointOff();
+                    vh::log("Route: cleared");
+                } else {
+                    setNewWaypointAtCoord(static_cast<float>(route.wx), static_cast<float>(route.wy),
+                                          static_cast<float>(tel.valid ? tel.wz : 0.0));
+                    vh::log("Route: destination set at (%.0f, %.0f), the game has one: %d", route.wx, route.wy,
+                            isWaypointActive() != FALSE ? 1 : 0);
+                }
+            }
+            if (ticks % 10 == 0) {
+                waypointActive = isWaypointActive() != FALSE;
+                if (waypointActive) {
+                    const vh::Vector3 w = getWaypointCoords();
+                    waypointWx = w.x;
+                    waypointWy = w.y;
+                }
+            }
+            tel.waypointActive = waypointActive;
+            tel.waypointWx = waypointWx;
+            tel.waypointWy = waypointWy;
         }
 
         g_bridge.updateTelemetry(tel);
@@ -594,7 +666,7 @@ void scriptMain() {
 
         // 4. Ask the game which collectibles are found (once a save is running)
         pedValidTicks = tel.valid ? pedValidTicks + 1 : 0;
-        if (!scanHashes.empty() && pedValidTicks > 120 && ticks >= scanResumeTick &&
+        if (!scanHashes.empty() && pedValidTicks > 120 && nowMs >= scanResumeMs &&
             g_bridge.gameSyncEnabled.load(std::memory_order_relaxed)) {
             for (int n = 0; n < 12 && scanCursor < scanHashes.size(); ++n, ++scanCursor) {
                 if (!counters.empty() && !scanBaselineDone) {
@@ -663,13 +735,13 @@ void scriptMain() {
                 }
                 scanCursor = 0;
                 scanBaselineDone = true;
-                scanResumeTick = ticks + 90;  // short pause: a pickup must be seen while the player is still there
+                scanResumeMs = nowMs + 3000;  // short pause: a pickup must be seen while the player is still there
             }
         }
 
         // 4b. Gang locations cleared and weapon kits owned
         if ((!opHashes.empty() || !kitHashes.empty()) && scanBaselineDone && pedValidTicks > 120 &&
-            ticks >= extraResumeTick && g_bridge.gameSyncEnabled.load(std::memory_order_relaxed)) {
+            nowMs >= extraResumeMs && g_bridge.gameSyncEnabled.load(std::memory_order_relaxed)) {
             if (opCursor == 0 && kitCursor == 0) {
                 // Inventories to look into, refreshed at the start of every pass
                 inventoryCount = 0;
@@ -742,17 +814,17 @@ void scriptMain() {
                     }
                 }
                 opCursor = kitCursor = 0;
-                extraResumeTick = ticks + 300;
+                extraResumeMs = nowMs + 10000;
             }
         }
 
         // 4c. Stunts and meditation spots (game stats)
-        if (tel.valid && ticks >= pathNextTick) {
-            pathNextTick = ticks + 30;
+        if (tel.valid && nowMs >= pathNextMs) {
+            pathNextMs = nowMs + 1000;
             recentPath.emplace_back(tel.wx, tel.wy);
             if (recentPath.size() > 120) recentPath.erase(recentPath.begin());
         }
-        if (!statItems.empty() && scanBaselineDone && pedValidTicks > 120 && ticks >= statResumeTick &&
+        if (!statItems.empty() && scanBaselineDone && pedValidTicks > 120 && nowMs >= statResumeMs &&
             g_bridge.gameSyncEnabled.load(std::memory_order_relaxed)) {
             for (int n = 0; n < 24 && statCursor < statItems.size(); ++n, ++statCursor) {
                 StatItem& item = statItems[statCursor];
@@ -804,7 +876,7 @@ void scriptMain() {
                 }
                 statCursor = 0;
                 statBaselineDone = true;
-                statResumeTick = ticks + 90;  // a stunt must be seen while the player is still near
+                statResumeMs = nowMs + 3000;  // a stunt must be seen while the player is still near
             }
         }
 
@@ -843,7 +915,7 @@ void scriptMain() {
         }
 
         // 4d. The 100% checklist
-        if (progressOk && pedValidTicks > 120 && ticks >= progressResumeTick) {
+        if (progressOk && pedValidTicks > 120 && nowMs >= progressResumeMs) {
             const auto& lines = lmap::progressLines();
             for (int n = 0; n < 6 && progressCursor <= lines.size(); ++n, ++progressCursor) {
                 const bool whole = progressCursor == lines.size();
@@ -857,7 +929,7 @@ void scriptMain() {
             }
             if (progressCursor > lines.size()) {
                 progressCursor = 0;
-                progressResumeTick = ticks + 300;
+                progressResumeMs = nowMs + 10000;
                 g_bridge.setGameProgress(progressRead);
                 if (saveWatch.completion(progressRead.total) == lmap::SaveWatch::Sign::Progress) restartSync(false);
                 if (progressRead.total != progressLogged) {
@@ -922,7 +994,7 @@ void scriptMain() {
                 vh::log("Stat probe: done (stat_probe_results.txt)");
             }
         }
-        if (!statProbeResults.empty() && statProbeCursor >= statProbes.size() && tel.valid && ticks >= watchResumeTick) {
+        if (!statProbeResults.empty() && statProbeCursor >= statProbes.size() && tel.valid && nowMs >= watchResumeMs) {
             const uint32_t story000 = joaat("story000");
             for (int n = 0; n < 24 && watchCursor < statProbes.size(); ++watchCursor) {
                 const auto& e = statProbes[watchCursor];
@@ -936,11 +1008,15 @@ void scriptMain() {
             }
             if (watchCursor >= statProbes.size()) {
                 watchCursor = 0;
-                watchResumeTick = ticks + 200;
+                watchResumeMs = nowMs + 6667;
                 watchPath.emplace_back(tel.wx, tel.wy);
                 if (watchPath.size() > 240) watchPath.erase(watchPath.begin());
                 if (!watchStarted || !watchChanges.empty()) {
-                    std::ofstream out(dataDir / "stat_watch.txt", std::ios::app);
+                    // Added to from one session to the next: started again once it is past 1 MB
+                    std::error_code sizeError;
+                    const auto watchFile = dataDir / "stat_watch.txt";
+                    const bool tooLong = !watchStarted && std::filesystem::file_size(watchFile, sizeError) > 1024 * 1024 && !sizeError;
+                    std::ofstream out(watchFile, tooLong ? std::ios::trunc : std::ios::app);
                     SYSTEMTIME now{};
                     GetLocalTime(&now);
                     char head[96];
@@ -1050,7 +1126,14 @@ void scriptMain() {
                 if (targetDone[i]) continue;
                 const auto& target = blipTargets[i];
                 const vh::Vector3 pos{static_cast<float>(target.wx), static_cast<float>(target.wy), z, 0.0f};
-                const uint32_t style = target.style != 0 ? target.style : defaultStyle;
+                uint32_t style = target.style != 0 ? target.style : defaultStyle;
+                // Under VISE, a style of the mod's own that draws its icon
+                const uint32_t ownStyle = target.icon ? g_viseIcons.styleFor(target.iconName, *target.icon) : 0u;
+                if (target.icon && !ownStyle && g_viseIcons.lastError() != viseLoggedError) {
+                    viseLoggedError = g_viseIcons.lastError();
+                    vh::log("Minimap blips: VISE: %s; the game's icon instead", viseLoggedError.c_str());
+                }
+                if (ownStyle) style = ownStyle;
                 int handle = vh::invoke<int>(ID_BLIP_ADD_FOR_COORDS, static_cast<uint64_t>(style), pos);
                 bool exists = blipExists(handle);
                 if (!exists && style != defaultStyle) {
@@ -1058,7 +1141,7 @@ void scriptMain() {
                     handle = vh::invoke<int>(ID_BLIP_ADD_FOR_COORDS, static_cast<uint64_t>(defaultStyle), pos);
                     exists = blipExists(handle);
                 }
-                const bool setSprite = exists && target.sprite != 0 && hasBlipSprite;
+                const bool setSprite = exists && !ownStyle && target.sprite != 0 && hasBlipSprite;
                 if (setSprite) {
                     vh::invoke<void>(ID_SET_BLIP_SPRITE, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
                                      static_cast<uint64_t>(target.sprite), static_cast<uint64_t>(1));
@@ -1067,10 +1150,10 @@ void scriptMain() {
                     vh::invoke<void>(ID_SET_BLIP_LABEL_KEY, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
                                      static_cast<uint64_t>(target.label));
                 }
-                if (blipLogged[target.rule]++ < 2) {
-                    vh::log("Minimap blips: rule %d blip at (%.0f, %.0f, %.0f) -> handle=%d exists=%d style=%08X sprite=%08X label=%08X",
+                if (blipLogged[ownStyle ? -2 : target.rule]++ < 2) {
+                    vh::log("Minimap blips: rule %d blip at (%.0f, %.0f, %.0f) -> handle=%d exists=%d style=%08X sprite=%08X label=%08X%s%s",
                             target.rule, pos.x, pos.y, pos.z, handle, exists ? 1 : 0, style, setSprite ? target.sprite : 0u,
-                            target.label);
+                            target.label, ownStyle ? " icon=" : "", ownStyle ? target.iconName.c_str() : "");
                 }
                 if (!exists) {
                     blipFailed = true;
@@ -1085,6 +1168,20 @@ void scriptMain() {
     }
 
     leaveGame();
+}
+
+// An error that escapes the script (a file, memory) stops the mod's part of it, not the game: uncaught, it
+// would end the process. The script then only waits, as ViceHook expects it to.
+void scriptMain() {
+    try {
+        scriptLoop();
+        return;
+    } catch (const std::exception& e) {
+        vh::log("Game script stopped by an error: %s", e.what());
+    } catch (...) {
+        vh::log("Game script stopped by an unknown error");
+    }
+    while (!g_bridge.shutdownRequested.load(std::memory_order_relaxed)) vh::wait(1000);
 }
 
 }  // namespace
@@ -1107,6 +1204,9 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID lpReserved) {
         g_registered.store(true, std::memory_order_release);
     } else if (reason == DLL_PROCESS_DETACH) {
         g_bridge.shutdownRequested.store(true, std::memory_order_release);
+        // The game is ending (lpReserved set): the other threads are gone and ViceHook may be too. Nothing
+        // is called and nothing is freed, Windows takes it all back
+        if (lpReserved != nullptr) return TRUE;
         if (g_registered.exchange(false)) {
             if (vh::api().keyboardHandlerUnregister) {
                 vh::api().keyboardHandlerUnregister(onViceHookKey);
@@ -1115,9 +1215,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID lpReserved) {
                 vh::api().scriptUnregister(g_module);
             }
         }
-        if (lpReserved == nullptr) {
-            g_overlay.stop(true);
-        }
+        g_overlay.stop(true);
     }
     return TRUE;
 }

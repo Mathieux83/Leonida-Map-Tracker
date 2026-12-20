@@ -2,11 +2,13 @@
 #include <windows.h>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
 #include "game_progress.h"
 #include "game_sync.h"
+#include "icon_pixels.h"
 
 namespace lmap {
 
@@ -20,7 +22,20 @@ struct PlayerTelemetry {
     float speedMs = 0.0f;
     bool inVehicle = false;
     bool screenFadedOut = false;
+    bool idleCam = false;  // the game's idle camera: its HUD, minimap included, is hidden
+    float lookLR = 0.0f;   // the player's "look left/right" control, -1..1 (mouse or stick): the HUD sways with it
+    bool waypointActive = false;  // the game's destination (waypoint), set by the player or by the mod
+    double waypointWx = 0.0;
+    double waypointWy = 0.0;
     uint64_t tickCount = 0;
+};
+
+// A route: the game's own destination put on a marker (HUD::_SET_NEW_WAYPOINT_AT_COORD), or taken off.
+struct RouteRequest {
+    bool pending = false;
+    bool clear = false;
+    double wx = 0.0;
+    double wy = 0.0;
 };
 
 struct TeleportRequest {
@@ -52,7 +67,12 @@ struct SharedBridge {
     std::atomic<bool> quickCollectRequested{false};
     std::atomic<bool> quickTeleportRequested{false};
     std::atomic<bool> quickSourceRequested{false};
+    std::atomic<bool> routeKeyRequested{false};
+    std::atomic<bool> routesAvailable{false};  // set by the script thread: the game takes routes on this build
     std::atomic<int>  syncDelayNudge{0};  // +/- steps from '[' and ']' hotkeys
+    std::atomic<int>  minimapDelayNudge{0};  // the same while playing, for the mod's icons on the minimap
+    std::atomic<int>  minimapTurnNudge{0};   // Shift + '[' / ']': the minimap's turn
+    std::atomic<bool> minimapIcons{false};   // the mod draws on the minimap: '[' and ']' are its own then
     std::atomic<bool> shutdownRequested{false};
 
     // Game progress sync: the script thread queues hashes the game reports as found,
@@ -81,7 +101,11 @@ struct SharedBridge {
         uint32_t sprite = 0;  // sprite hash, 0: the style's own icon
         int rule = -1;        // index of the icon rule, for the log
         uint32_t label = 0;   // text key of the game's card, 0: none
+        // The mod's own icon, under VISE only (vise_icons.h): its name there and its pixels. None: the rule's.
+        std::string iconName;
+        std::shared_ptr<const IconPixels> icon;
     };
+    std::atomic<bool> viseIcons{false};  // set by the script thread: VISE is there, targets carry their icon
     std::mutex minimapMtx;
     std::vector<MinimapTarget> minimapTargets;
     uint64_t minimapVersion = 0;
@@ -158,6 +182,25 @@ struct SharedBridge {
         tpReq.notReadyText = notReadyText;
         tpReq.failedText = failedText;
         tpReq.doneFormat = doneFormat;
+    }
+
+    std::mutex routeMtx;
+    RouteRequest routeReq;
+
+    void requestRoute(double wx, double wy) {
+        std::lock_guard<std::mutex> lk(routeMtx);
+        routeReq = {true, false, wx, wy};
+    }
+    void requestRouteClear() {
+        std::lock_guard<std::mutex> lk(routeMtx);
+        routeReq = {true, true, 0.0, 0.0};
+    }
+    bool takeRoute(RouteRequest& out) {
+        std::lock_guard<std::mutex> lk(routeMtx);
+        if (!routeReq.pending) return false;
+        out = routeReq;
+        routeReq.pending = false;
+        return true;
     }
 
     bool takeTeleport(TeleportRequest& out) {

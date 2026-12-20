@@ -15,8 +15,8 @@ public:
     static constexpr double kSafetySec = 5.0;
 
     bool needed(double nowSec, const OverlayAppState& st, const PlayerTelemetry& tel, int viewW, int viewH) {
-        const bool live = !st.nativeMap.active || st.menuOpen || st.pinnedMarker.valid() || st.toastTimer > 0.0 ||
-                          st.cfg.cursorProbe > 0;
+        // While playing too only what changes is drawn: the minimap keeps the window shown (#10)
+        const bool live = st.menuOpen || st.pinnedMarker.valid() || st.toastTimer > 0.0 || st.cfg.cursorProbe > 0;
         Picture now = live ? Picture{} : picture(st, tel, viewW, viewH);
         // The picture below lists everything the still map draws (pins, banner,
         // tracker, detail card): while it is unchanged the screen already shows
@@ -48,8 +48,13 @@ private:
         MapSource source = MapSource::MapGenie;
         bool overlayEnabled = false, banner = false, tracker = false, hideCollected = false, detailOnHover = false;
         int syncDelay = 0, trackerCorner = 0;
-        float trackerX = 0.0f, trackerY = 0.0f, iconScale = 0.0f, opacity = 0.0f;
+        int iconStyle = 0, iconSet = 0;
+        float trackerX = 0.0f, trackerY = 0.0f, iconScale = 0.0f, uiScale = 0.0f, pinFade = 0.0f, opacity = 0.0f;
         double offsetX = 0.0, offsetY = 0.0;
+        MinimapSnapshot minimap;
+        int minimapMode = 0, minimapSize = 0;
+        bool mapActive = false, idleCam = false, paused = false, nearbyHud = false, minimapDraws = false;
+        double playerZ = 0.0;  // the minimap's icons are projected at the player's height
         std::string language;
 
         bool operator==(const Picture& o) const {
@@ -62,8 +67,10 @@ private:
                    source == o.source && overlayEnabled == o.overlayEnabled && banner == o.banner && tracker == o.tracker &&
                    hideCollected == o.hideCollected && detailOnHover == o.detailOnHover && syncDelay == o.syncDelay &&
                    trackerCorner == o.trackerCorner && trackerX == o.trackerX && trackerY == o.trackerY &&
-                   iconScale == o.iconScale && opacity == o.opacity && offsetX == o.offsetX && offsetY == o.offsetY &&
-                   language == o.language;
+                   iconScale == o.iconScale && uiScale == o.uiScale && pinFade == o.pinFade && iconStyle == o.iconStyle && iconSet == o.iconSet && opacity == o.opacity && offsetX == o.offsetX && offsetY == o.offsetY &&
+                   minimap.sameView(o.minimap) && minimapMode == o.minimapMode && minimapSize == o.minimapSize &&
+                   mapActive == o.mapActive && playerZ == o.playerZ && idleCam == o.idleCam && paused == o.paused &&
+                   nearbyHud == o.nearbyHud && minimapDraws == o.minimapDraws && language == o.language;
         }
     };
 
@@ -98,10 +105,28 @@ private:
         p.trackerX = st.cfg.trackerX;
         p.trackerY = st.cfg.trackerY;
         p.iconScale = st.cfg.iconScale;
+        p.uiScale = st.cfg.uiScale;
+        p.pinFade = st.pinFade;
+        p.iconStyle = st.cfg.iconStyle;
+        p.iconSet = st.cfg.iconSet;
         p.opacity = st.cfg.overlayOpacity;
         p.offsetX = st.cfg.offsetWx;
         p.offsetY = st.cfg.offsetWy;
         p.language = st.cfg.uiLanguage;
+        // The minimap's icons draw nothing without a marker near enough: its camera, read anew at every
+        // frame, is then no part of the picture
+        p.minimapDraws = st.minimapSnap.active && st.minimapNear;
+        if (p.minimapDraws) p.minimap = st.minimapSnap;
+        p.minimapMode = static_cast<int>(st.cfg.minimapMode);
+        p.minimapSize = static_cast<int>(st.cfg.minimapSize);
+        p.mapActive = st.nativeMap.active;
+        p.playerZ = tel.wz;
+        p.idleCam = tel.idleCam;
+        p.paused = st.gamePaused;
+        p.nearbyHud = st.cfg.showNearbyHud;
+        // Where the player is shows on the map (distance on a card), in the list of nearby markers and on the
+        // minimap. With none of them a player on the move changes nothing of the picture
+        if (!p.mapActive && !p.nearbyHud && !p.minimapDraws) p.playerX = p.playerY = p.playerZ = 0.0;
         return p;
     }
 

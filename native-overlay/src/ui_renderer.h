@@ -1,10 +1,12 @@
 #pragma once
+#include <array>
 #include <d2d1_1.h>
 #include <dwrite.h>
 #include <wrl/client.h>
 #include "app_state.h"
 #include "pin_sprites.h"
 #include "tile_manager.h"
+#include "ui_theme.h"
 
 namespace lmap {
 
@@ -18,6 +20,8 @@ public:
 
     // The last picture still has stand-ins for some pins: it must be drawn again even if nothing moves
     bool pictureUnfinished() const { return m_pinSprites.waiting(); }
+    // Alpha of the black the picture starts from (0: see-through)
+    void setBackdrop(float alpha) { m_backdrop = alpha; }
 
 private:
     void renderNativeMapPins(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
@@ -26,9 +30,12 @@ private:
     float renderUserPresets(ID2D1DeviceContext* dc, OverlayAppState& st, float x0, float x1, float y);
     void renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
                            const PlayerTelemetry& tel);
-    void renderSetup(ID2D1DeviceContext* dc, OverlayAppState& st);
+    void renderSetup(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons);
     void renderDetailCard(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
                           const PlayerTelemetry& tel);
+    // The mod's icons on the game's minimap (minimap_mode=mod), in its frame on screen
+    void renderMinimapIcons(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
+                            const PlayerTelemetry& tel);
     void renderNearbyHud(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
                          const PlayerTelemetry& tel);
     void renderCollectTracker(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons);
@@ -41,7 +48,32 @@ private:
                         const D2D1_RECT_F& r, const std::wstring& label,
                         bool active, bool hovered, uint32_t accentRgb = 0x38E8FF);
 
-    static D2D1_COLOR_F rgba(uint32_t rgb, float a = 1.0f);
+    // rgba: a colour of the interface, as the theme has it. raw: the colour itself (pins, families)
+    D2D1_COLOR_F rgba(uint32_t rgb, float a = 1.0f) const { return raw(themed(m_look, rgb), a); }
+    static D2D1_COLOR_F raw(uint32_t rgb, float a = 1.0f);
+
+    void useLook(int iconStyle);
+    D2D1_ROUNDED_RECT round(const D2D1_RECT_F& r, float radius) const;
+    void drawGlow(ID2D1DeviceContext* dc, const D2D1_ROUNDED_RECT& r, uint32_t rgb, float strength = 1.0f);
+    void drawBevel(ID2D1DeviceContext* dc, const D2D1_RECT_F& r, uint32_t lightRgb, float alpha);
+    // border: a colour of the interface, or a family's. marked: the border stands out in every theme
+    void drawPanel(ID2D1DeviceContext* dc, const D2D1_RECT_F& r, float radius, float alpha, uint32_t border,
+                   float fade = 1.0f, bool marked = false);
+    void drawValue(ID2D1DeviceContext* dc, const D2D1_RECT_F& r, const std::wstring& text, bool on);
+    void drawSection(ID2D1DeviceContext* dc, const D2D1_RECT_F& r, const std::wstring& text, bool open, bool hovered);
+    void drawThemeButtons(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons, float x0, float x1, float y);
+
+    UiLook m_look = UiLook::Neon;
+    // Ember's textures, small pictures rather than brushes: the PengVIn build only draws pictures and plain colours
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> m_dots;       // the ground of the large panels
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> m_emberGlow;  // the light in their corner, stretched
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> m_emberLine;  // and along their top, stretched
+    void initEmber(ID2D1DeviceContext* dc);
+    void drawEmberPanel(ID2D1DeviceContext* dc, const D2D1_RECT_F& r, float alpha, uint32_t edge, float fade, bool marked);
+    float m_backdrop = 0.0f;
+    static constexpr int kFonts = 10;
+    std::array<Microsoft::WRL::ComPtr<IDWriteTextFormat>*, kFonts> fontSlots();
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> m_lookFonts[kUiLooks][kFonts];
 
     Microsoft::WRL::ComPtr<ID2D1Factory1> m_d2dFactory;
     Microsoft::WRL::ComPtr<IDWriteFactory> m_dwrite;
@@ -60,6 +92,7 @@ private:
 
     // Scratch buffer for grid query results in renderNativeMapPins (reused per frame).
     std::vector<int> m_candidatesScratch;
+    std::vector<MapDataStore::NearbyMarker> m_minimapNear;
 
     // Pre-rendered pins for the native map hot loop (point 2 of issue #3).
     // Menu, detail card and HUD icons keep the direct drawing: a handful

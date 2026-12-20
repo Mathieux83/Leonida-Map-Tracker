@@ -8,7 +8,7 @@ Le mod est entretenu en **français** et en **anglais**. Vous pouvez y ajouter v
 
 | Fichier | Contenu | Taille |
 |---|---|---|
-| `data/lang/<code>.txt` | l'interface : menu, fiche, suivi, messages | environ 200 lignes, **à faire en premier** |
+| `data/lang/<code>.txt` | l'interface : menu, fiche, suivi, messages | environ 260 lignes, **à faire en premier** |
 | `data/markers.<code>.json` | les titres et descriptions des marqueurs de la carte | plusieurs milliers de textes, **facultatif** |
 
 `<code>` est le code de votre langue : `es` (espagnol), `de` (allemand), `it` (italien), `pt-BR` (portugais du Brésil)… Dans le dépôt, ces fichiers sont dans `assets/data/` ; une fois le mod installé, dans `mods\LeonidaMap\data\`.
@@ -75,6 +75,7 @@ Return the whole file, nothing else.
    Return valid JSON only.
    ```
 3. Chaque marqueur garde son texte anglais sous `source` : c'est une référence, à ne pas traduire. Relancer la commande de l'étape 1 après une mise à jour des données ajoute les nouveaux marqueurs sans perdre vos traductions, et met à jour les textes pas encore traduits.
+4. Les marqueurs de Gamersky (en chinois) se traduisent dans le même fichier, sous `"gamersky"`, avec les trois mêmes parties (`groups`, `categories`, `markers`) et les numéros de `gamersky.json`. Facultatif : ce qui manque reste en chinois.
 
 ## 3. Tester en jeu
 
@@ -102,7 +103,7 @@ The mod is maintained in **French** and **English**. You can add your language b
 
 | File | Content | Size |
 |---|---|---|
-| `data/lang/<code>.txt` | the interface: menu, card, tracker, messages | about 200 lines, **start here** |
+| `data/lang/<code>.txt` | the interface: menu, card, tracker, messages | about 260 lines, **start here** |
 | `data/markers.<code>.json` | titles and descriptions of the map markers | thousands of texts, **optional** |
 
 `<code>` is your language code: `es`, `de`, `it`, `pt-BR`… In the repository these files are under `assets/data/`; once the mod is installed, under `mods\LeonidaMap\data\`. Anything not translated is shown in English, so a partial translation already works.
@@ -118,7 +119,7 @@ Rules: translate only after the `=`; keep the quotes of quoted texts (they keep 
 
 ## 2. The markers (optional)
 
-Run `python scripts\make_marker_template.py <code>` (or ask for the template in a GitHub issue), have `assets/data/markers.<code>.json` translated in chunks with the JSON prompt above, and run the command again after a data update: new markers are added, your translations are kept.
+Run `python scripts\make_marker_template.py <code>` (or ask for the template in a GitHub issue), have `assets/data/markers.<code>.json` translated in chunks with the JSON prompt above, and run the command again after a data update: new markers are added, your translations are kept. The markers of Gamersky (in Chinese) go in the same file, under `"gamersky"`, with the same three parts (`groups`, `categories`, `markers`) and the ids of `gamersky.json`; what is missing stays in Chinese.
 
 ## 3. Test in game, check, propose
 

@@ -2,14 +2,17 @@
 #include <windows.h>
 #include <d2d1_1.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
 #include "config.h"
+#include "delay_keys.h"
 #include "game_progress.h"
 #include "map_data.h"
+#include "minimap_cam.h"
 #include "native_map_cam.h"
 #include "shared_state.h"
 #include "ui_strings.h"
@@ -24,7 +27,7 @@ enum class MenuTab : int {
 };
 
 struct MenuListRow {
-    enum class Kind { Group, Category, SearchResult, SettingItem, ProgressGroup, ProgressItem };
+    enum class Kind { Section, Group, Category, SearchResult, SettingItem, ProgressGroup, ProgressItem };
     Kind kind = Kind::Group;
     MapSource source = MapSource::Gamersky;
     int groupIdx = -1;
@@ -72,6 +75,8 @@ enum ButtonId : int {
     BTN_DETAIL_TELEPORT = 31,
     BTN_DETAIL_UNPIN = 32,
     BTN_DETAIL_ALIGN_PLAYER = 33,
+    BTN_DETAIL_ROUTE = 34,
+    BTN_DETAIL_TOUR = 35,
 
     // Settings items (clickable + keyboard adjustable)
     SET_OVERLAY_ENABLED = 40,
@@ -97,6 +102,15 @@ enum ButtonId : int {
     SET_COLLECT_SOUND = 60,
     SET_UPDATE_CHECK = 61,
     SET_SETUP_GUIDE = 62,
+    SET_KEY_0 = 170,  // one for each KeyAction
+    SET_KEYS_RESET = 179,
+    BTN_THEME_0 = 180,  // one for each icon style
+    SET_ICON_STYLE = 63,
+    SET_ICON_SET = 68,      // the icons, apart from the theme
+    SET_UI_SCALE = 64,
+    SET_PIN_REST = 65,
+    SET_MINIMAP_SIZE = 67,  // the game's minimap size, for the mod's icons on it
+    SET_MINIMAP_MODE = 66,  // game blips, the mod's icons or nothing on the minimap  // delay before the pins fade under a resting pointer  // size of the menu, card, tracker and messages
 
     // Own filter presets (MapDataStore::kMaxPresets of each)
     BTN_USER_PRESET_ADD = 70,
@@ -156,6 +170,8 @@ struct OverlayAppState {
     // Setup guide, shown instead of the menu (setup_guide.h)
     bool setupOpen = false;
     bool setupUpdatesOnly = false;
+    bool viseFound = false;  // VISE runs the game: the game's blips can show the mod's icons (vise_icons.h)
+    bool setupMinimapOnly = false;  // an installation from before 1.29: only the minimap's pages
     bool setupKeepFilters = false;
     int setupStep = 0;
     int setupMarkers = 0;                  // SetupMarkers
@@ -173,8 +189,46 @@ struct OverlayAppState {
 
     // Marker selection: hovered on native map OR pinned from search/menu
     MarkerRef hoveredMarker{};
+    // The pins fade while the pointer rests on the map off them: the game's own card is read there,
+    // and the pins, drawn over the game, would cover it. Back as soon as the pointer or the map moves.
+    static constexpr float kPinRestAlpha = 0.12f;
+    MinimapSnapshot minimapSnap;  // the game's minimap, read while the pause map is closed
+    int minimapPinsDrawn = 0;      // icons the last picture put on the minimap
+    // The minimap shows about 300 m around the player: markers farther than this are not looked at
+    static constexpr double kMinimapIconRange = 350.0;
+    // Whether a marker to find is near enough for the minimap. Without one the mod's icons draw nothing, and
+    // a player on the move need not have the overlay drawn again at every frame. Looked up four times a
+    // second, a little farther than the icons go: what the player can cover meanwhile.
+    bool minimapNear = true;
+    double minimapNearSec = -1.0;
+    void refreshMinimapNear(double nowSec, double playerWx, double playerWy) {
+        if (minimapNearSec >= 0.0 && nowSec >= minimapNearSec && nowSec < minimapNearSec + 0.25) return;
+        minimapNearSec = nowSec;
+        data.nearestUncollected(cfg.source, playerWx - cfg.offsetWx, playerWy - cfg.offsetWy, kMinimapIconRange + 50.0, 1, m_minimapNearProbe);
+        minimapNear = !m_minimapNearProbe.empty();
+    }
+    std::vector<MapDataStore::NearbyMarker> m_minimapNearProbe;
+    bool gamePaused = false;       // the game's scripts stopped (pause menu): its HUD is hidden
+    float pinFade = 1.0f;        // drawn alpha of the pins, times their opacity
+    double pointerStillSec = 0.0;
+    float stillX = 0.0f, stillY = 0.0f, stillCx = 0.0f, stillCy = 0.0f, stillZoom = 0.0f;
     MarkerRef pinnedMarker{};
+    // The marker the mod put the game's destination on (key Route, the card's button), to follow it: when it is
+    // found, on to the nearest one left of its category (cfg.routeNext). Not valid: no route of the mod's.
+    MarkerRef routeMarker{};
+    double routeWx = 0.0, routeWy = 0.0;
+    double routeSetAt = -1.0;  // animTime of the request: the game's destination is read back a little later
+    // A tour (Shift + Route key): its stops in order, the one routed to now, and whether the player reached it
+    // (then went on: the stop is left behind, found or not, and the route goes to the next).
+    std::vector<MarkerRef> tourStops;
+    size_t tourIndex = 0;
+    bool tourReached = false;
+    bool tourActive() const { return !tourStops.empty(); }
     float detailScroll = 0.0f;
+
+    // Sections of the settings: look, map, keys, game sync, advanced
+    static constexpr int kSettingSections = 5;
+    std::array<bool, kSettingSections> settingsOpen{true, true, false, false, false};
 
     // Menu list scroll
     float listScroll = 0.0f;
@@ -193,11 +247,28 @@ struct OverlayAppState {
     std::wstring presetName;
     int presetDeleteArmed = -1;
 
-    bool typingText() const { return searchFocused || presetNaming || setupNaming; }
+    // Choosing a key: the KeyAction that waits for one, or -1. The press that answers must do nothing else.
+    int keyCapture = -1;
+    double keyQuietUntil = 0.0;  // on animTime
+
+    std::wstring actionLabel(KeyAction a) const { return Config::keyLabel(cfg.keyNameOf(a)); }
+    // "Teleport Here (G)"
+    std::wstring withKey(const wchar_t* text, KeyAction a) const {
+        return cfg.key(a) == 0 ? std::wstring(text) : text + (L" (" + actionLabel(a) + L")");
+    }
+    // The same with Shift before the key (a tour: Shift + Route key)
+    std::wstring withShiftKey(const wchar_t* text, const wchar_t* shiftName, KeyAction a) const {
+        return cfg.key(a) == 0 ? std::wstring(text) : text + (L" (" + std::wstring(shiftName) + L"+" + actionLabel(a) + L")");
+    }
+
+    bool typingText() const {
+        return searchFocused || presetNaming || setupNaming || keyCapture >= 0 || animTime < keyQuietUntil;
+    }
     void leavePresetEditing() {
         presetNaming = false;
         presetName.clear();
         presetDeleteArmed = -1;
+        keyCapture = -1;
     }
 
     // The game's 100% checklist. A click on a line shows only its uncollected markers until the next
@@ -211,10 +282,12 @@ struct OverlayAppState {
     double toastTimer = 0.0;
     double animTime = 0.0;
 
+    // The marker the card, and the keys to tick it or go there, are about. With the menu open the pinned one
+    // stays, so that the mouse can reach the card; closed, the pin under the mouse comes first (#7).
     MarkerRef activeDetailMarker() const {
-        if (pinnedMarker.valid()) return pinnedMarker;
-        if (cfg.showDetailOnHover && hoveredMarker.valid()) return hoveredMarker;
-        return {};
+        const bool hover = cfg.showDetailOnHover && hoveredMarker.valid();
+        if (pinnedMarker.valid() && (menuOpen || !hover)) return pinnedMarker;
+        return hover ? hoveredMarker : MarkerRef{};
     }
 
     void markerWorldPos(const Marker& m, double& wx, double& wy) const {
@@ -396,34 +469,31 @@ struct OverlayAppState {
                 }
             }
         } else {
-            // Settings rows
-            const int ids[] = {
-                SET_UI_LANGUAGE,
-                SET_OVERLAY_ENABLED,
-                SET_DETAIL_ON_HOVER,
-                SET_HIDE_COLLECTED,
-                SET_SHOW_BANNER,
-                SET_SHOW_TRACKER,
-                SET_TRACKER_CORNER,
-                SET_GAME_SYNC,
-                SET_COLLECT_SOUND,
-                SET_MINIMAP_BLIPS,
-                SET_SHOW_NEARBY_HUD,
-                SET_AUTO_SYNC,
-                SET_SYNC_DELAY_PLUS,
-                SET_ICON_SCALE,
-                SET_OVERLAY_OPACITY,
-                SET_OFFSET_X_PLUS,
-                SET_OFFSET_Y_PLUS,
-                SET_OFFSET_RESET,
-                SET_UPDATE_CHECK,
-                SET_SETUP_GUIDE,
+            // Settings rows, by section; the icon style has its own buttons above the list
+            const std::vector<int> sections[kSettingSections] = {
+                {SET_ICON_SET, SET_UI_SCALE, SET_ICON_SCALE, SET_OVERLAY_OPACITY, SET_SHOW_BANNER, SET_UI_LANGUAGE},
+                {SET_OVERLAY_ENABLED, SET_DETAIL_ON_HOVER, SET_PIN_REST, SET_HIDE_COLLECTED, SET_SHOW_TRACKER, SET_TRACKER_CORNER,
+                 SET_MINIMAP_MODE, SET_MINIMAP_SIZE, SET_MINIMAP_BLIPS, SET_SHOW_NEARBY_HUD},
+                {SET_KEY_0 + static_cast<int>(KeyAction::Menu), SET_KEY_0 + static_cast<int>(KeyAction::Collect),
+                 SET_KEY_0 + static_cast<int>(KeyAction::Teleport), SET_KEY_0 + static_cast<int>(KeyAction::Overlay),
+                 SET_KEY_0 + static_cast<int>(KeyAction::Source), SET_KEY_0 + static_cast<int>(KeyAction::Route),
+                 SET_KEYS_RESET},
+                {SET_GAME_SYNC, SET_COLLECT_SOUND},
+                {SET_AUTO_SYNC, SET_SYNC_DELAY_PLUS, SET_OFFSET_X_PLUS, SET_OFFSET_Y_PLUS, SET_OFFSET_RESET,
+                 SET_UPDATE_CHECK, SET_SETUP_GUIDE},
             };
-            for (int id : ids) {
-                MenuListRow r;
-                r.kind = MenuListRow::Kind::SettingItem;
-                r.settingId = id;
-                menuRows.push_back(r);
+            for (int s = 0; s < kSettingSections; ++s) {
+                MenuListRow head;
+                head.kind = MenuListRow::Kind::Section;
+                head.groupIdx = s;
+                menuRows.push_back(head);
+                if (!settingsOpen[s]) continue;
+                for (int id : sections[s]) {
+                    MenuListRow r;
+                    r.kind = MenuListRow::Kind::SettingItem;
+                    r.settingId = id;
+                    menuRows.push_back(r);
+                }
             }
         }
 

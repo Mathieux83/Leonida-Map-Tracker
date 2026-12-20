@@ -24,6 +24,7 @@ struct Category {
     const std::wstring& displayName() const { return wnameLocal.empty() ? wname : wnameLocal; }
     uint32_t rgb = 0x38E8FF;
     IconRect iconRect;
+    IconRect ownRect;  // in the mod's own atlas (data/arcade_icons.txt), not valid: the source's icon
     bool enabled = false;
     int totalCount = 0;
     int collectedCount = 0;
@@ -123,6 +124,9 @@ public:
     std::filesystem::path filtersPath;  // baseDir/filters.txt, the categories shown on the map
 
     bool loadAll(const std::filesystem::path& baseDir);
+    // The mod's own icons: "<mg|gs> <category id> <x> <y> <w> <h>" per line, places in
+    // icons/arcade_atlas.png. Lines that make no sense are skipped. Returns the categories served.
+    int loadOwnIcons(const std::filesystem::path& path);
     // Category filters of both sources, one line "<source>\t<0|1>\t<group>\t<category>" (UTF-8,
     // English/original names). Loading applies only the categories found in the file: the others
     // keep their current state (the default preset). false when the file is missing or unreadable.
@@ -151,12 +155,23 @@ public:
     bool applyPreset(int idx);
     bool removePreset(int idx);
     bool presetShown(int idx) const;  // the current filters are exactly this preset
-    // Texts of MapGenie in another language, from dataDir/markers.<code>.json (Gamersky untouched).
+    // Texts of the markers in another language, from dataDir/markers.<code>.json: MapGenie's, and
+    // Gamersky's under "gamersky" when the file has them.
     // Clears the previous language first; false when the file is missing or unreadable.
     bool applyMarkerLanguage(const std::filesystem::path& dataDir, const std::string& code);
     bool toggleCollected(const MarkerRef& ref);
     // Something to tell the player about progress.json, once
-    enum class ProgressNotice { None, Recovered, Lost, NotSaved };
+    enum class ProgressNotice { None, Recovered, Restored, Lost, NotSaved };
+    // The text told to the player; the first two take the number of markers
+    static const char* progressNoticeKey(ProgressNotice n) {
+        switch (n) {
+            case ProgressNotice::Recovered: return "progress_file.recovered";
+            case ProgressNotice::Restored:  return "progress_file.restored";
+            case ProgressNotice::Lost:      return "progress_file.lost";
+            case ProgressNotice::NotSaved:  return "progress_file.not_saved";
+            default:                        return nullptr;
+        }
+    }
     ProgressNotice progressNotice = ProgressNotice::None;
     int progressRecovered = 0;
     bool saveProgress(int tries = 6);
@@ -188,6 +203,13 @@ public:
     };
     void nearestUncollected(MapSource activeSource, double wx, double wy, double maxDist,
                             size_t maxCount, std::vector<NearbyMarker>& out) const;
+    // The uncollected marker nearest to (wx, wy) for a route: among the enabled categories of the active
+    // source, or only in one category (onlySource and onlyCat, any category with onlyCat -1, enabled or not),
+    // never `skip`. Not valid when there is none. outDist receives its distance.
+    MarkerRef nearestUncollectedRef(MapSource activeSource, double wx, double wy, MapSource onlySource, int onlyCat,
+                                    const MarkerRef& skip = {}, double* outDist = nullptr) const;
+    // Every uncollected marker the same choice gives (for a tour), in no particular order.
+    void uncollectedRefs(MapSource activeSource, MapSource onlySource, int onlyCat, std::vector<MarkerRef>& out) const;
     // Add-only: marks the markers owning these progress keys, never unmarks. Returns how many were new.
     int markCollectedKeys(const std::vector<std::string>& keys, bool saveToDisk = true);
 
@@ -222,6 +244,11 @@ public:
 
     static std::wstring utf8ToWide(const std::string& s);
     static std::string wideToUtf8(const std::wstring& w);
+    // A path as UTF-8 text, for the log: never throws (wstring() can, on Linux, for a name beyond ASCII)
+    static std::string pathToUtf8(const std::filesystem::path& p) {
+        const auto text = p.u8string();
+        return std::string(text.begin(), text.end());
+    }
     static std::string toLowerAscii(const std::string& s);
 
 private:
@@ -230,6 +257,7 @@ private:
     int m_saveFailures = 0;
     bool m_presetsLocked = false;
     bool m_filtersLocked = false;
+    std::vector<std::string> m_otherFilterLines;  // filters.txt lines of categories not loaded, written back as read
     std::unordered_map<std::string, MarkerRef> m_keyIndex;  // built on first use
     void ensureKeyIndex();
 };
