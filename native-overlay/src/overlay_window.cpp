@@ -1,4 +1,5 @@
 #include "overlay_window.h"
+#include "reshade.h"
 #include "game_build.h"
 #include "collect_notice.h"
 #include "setup_guide.h"
@@ -164,7 +165,15 @@ bool OverlayWindow::createOverlayHwnd() {
     return m_hwnd != nullptr;
 }
 
+bool OverlayWindow::copyAsked() {
+    const int asked = m_state.cfg.overlayCopy;
+    if (!copyWanted(asked, asked < 0 && reshadeLoaded())) return false;
+    vh::log("Overlay: the picture is copied to the window (%s)", asked > 0 ? "overlay_copy=1" : "ReShade is loaded; overlay_copy=0 in the .ini refuses it");
+    return true;
+}
+
 bool OverlayWindow::initGraphics(int width, int height) {
+    if (!m_copyMode && copyAsked() && !switchToCopyMode()) return false;  // ReShade came after the start
     if (createGraphics(width, height)) return m_graphicsSeen = true;
     releaseGraphics();  // nothing half made is ever drawn with
     if (!m_copyMode && m_compositionMissing) {
@@ -463,7 +472,7 @@ void OverlayWindow::syncToGameWindow() {
     }
 
     bool needDraw = m_state.nativeMap.active || m_state.menuOpen || m_state.minimapSnap.active ||
-                    m_state.cfg.showNearbyHud || m_state.toastTimer > 0.0;
+                    m_state.cfg.showNearbyHud || m_state.toastTimer > 0.0 || m_state.padMenuOpen;
     // Without its graphics the window is not see-through but white, over the whole game (Proton, #8)
     bool shouldShow = ourProcActive && needDraw && graphicsReady();
     if (shouldShow != m_visible) {
@@ -585,7 +594,7 @@ void OverlayWindow::threadMain() {
         return;
     }
 
-    m_copyMode = m_state.cfg.overlayCopy;  // forced by the .ini, to try that mode on Windows
+    m_copyMode = copyAsked();
     if (!createOverlayHwnd()) {
         CoUninitialize();
         return;
@@ -688,7 +697,10 @@ void OverlayWindow::threadMain() {
         // position when they were already found at load: only their learnt marker, or a whole pool
         // the game reports complete, can be ticked then.
         if (m_bridge) {
-            if (m_state.menuOpen) m_state.gameProgress = m_bridge->readGameProgress();
+            if (m_state.menuOpen || m_state.nativeMap.active || m_state.padMenuOpen) {
+                m_state.gameProgress = m_bridge->readGameProgress();
+                m_state.refreshDistrictFocus();
+            }
             m_state.viseFound = m_bridge->viseIcons.load(std::memory_order_acquire);
             foundHashes.clear();
             m_bridge->takeFound(foundHashes);
@@ -983,6 +995,8 @@ void OverlayWindow::threadMain() {
                 probePrevMgr.clear();
             }
         }
+        // Anti-spoiler: the data shows uncollected markers in search circles of the chosen size
+        m_state.data.searchCircleM = m_state.cfg.searchCircleM;
         // Minimap blips: nearest uncollected markers, refreshed about once a second
         if (m_bridge && nowSec >= minimapNextSec) {
             minimapNextSec = nowSec + 1.0;
@@ -1030,6 +1044,10 @@ void OverlayWindow::threadMain() {
                     }
                     t.wx = n.wx;
                     t.wy = n.wy;
+                    if (n.vague) {
+                        t.radius = static_cast<float>(m_state.data.searchCircleM);
+                        t.id = std::hash<std::string>{}(std::to_string(t.id) + "|circle" + std::to_string(m_state.data.searchCircleM));
+                    }
                     const auto item = itemOfKey.find(n.progressKey);
                     t.label = item != itemOfKey.end() ? iconRules.labelFor(item->second.first, item->second.second)
                                                       : iconRules.labelFor(0, 0);

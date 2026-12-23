@@ -13,10 +13,15 @@ public:
     // Nothing is presented while the map is still, so a lost graphics device would go unseen and the
     // pins stay gone until the next move: drawn again now and then, whatever happens
     static constexpr double kSafetySec = 5.0;
+    // While playing, the minimap's place is smoothed anew at every turn of the loop: nothing was ever the same
+    // and the window was drawn 138 times a second over a game at 31 (measured), which cost the game 11 % of its
+    // frames. What only moves is drawn at most 20 times a second.
+    static constexpr double kMovingSec = 0.05;
 
     bool needed(double nowSec, const OverlayAppState& st, const PlayerTelemetry& tel, int viewW, int viewH) {
         // While playing too only what changes is drawn: the minimap keeps the window shown (#10)
-        const bool live = st.menuOpen || st.pinnedMarker.valid() || st.toastTimer > 0.0 || st.cfg.cursorProbe > 0;
+        const bool live = st.menuOpen || st.padMenuOpen || st.pinnedMarker.valid() || st.toastTimer > 0.0 ||
+                          st.cfg.cursorProbe > 0;
         Picture now = live ? Picture{} : picture(st, tel, viewW, viewH);
         // The picture below lists everything the still map draws (pins, banner,
         // tracker, detail card): while it is unchanged the screen already shows
@@ -24,6 +29,7 @@ public:
         // the input update runs before this call, so moving onto an icon still
         // redraws in the same iteration.
         if (!live && m_valid && now == m_last && nowSec - m_drawnSec < kSafetySec) return false;
+        if (!live && m_valid && nowSec - m_drawnSec < kMovingSec && onlyMoved(now)) return false;
         m_valid = !live;  // after a live picture, the next still one is drawn at least once
         m_last = std::move(now);
         m_drawnSec = nowSec;
@@ -54,6 +60,9 @@ private:
         MinimapSnapshot minimap;
         int minimapMode = 0, minimapSize = 0;
         bool mapActive = false, idleCam = false, paused = false, nearbyHud = false, minimapDraws = false;
+        int district = -1;
+        bool districtNames = false;
+        float gameShare = 0.0f;  // what the game says is done counts in the districts' progress
         double playerZ = 0.0;  // the minimap's icons are projected at the player's height
         std::string language;
 
@@ -70,9 +79,21 @@ private:
                    iconScale == o.iconScale && uiScale == o.uiScale && pinFade == o.pinFade && iconStyle == o.iconStyle && iconSet == o.iconSet && opacity == o.opacity && offsetX == o.offsetX && offsetY == o.offsetY &&
                    minimap.sameView(o.minimap) && minimapMode == o.minimapMode && minimapSize == o.minimapSize &&
                    mapActive == o.mapActive && playerZ == o.playerZ && idleCam == o.idleCam && paused == o.paused &&
-                   nearbyHud == o.nearbyHud && minimapDraws == o.minimapDraws && language == o.language;
+                   nearbyHud == o.nearbyHud && minimapDraws == o.minimapDraws && language == o.language &&
+                   district == o.district && districtNames == o.districtNames && gameShare == o.gameShare;
         }
     };
+
+    // While playing, nothing but the player's place and the minimap's is not as it was drawn
+    bool onlyMoved(const Picture& now) const {
+        if (now.mapActive || m_last.mapActive) return false;
+        Picture still = now;
+        still.playerX = m_last.playerX;
+        still.playerY = m_last.playerY;
+        still.playerZ = m_last.playerZ;
+        if (now.minimap.active == m_last.minimap.active) still.minimap = m_last.minimap;
+        return still == m_last;
+    }
 
     static Picture picture(const OverlayAppState& st, const PlayerTelemetry& tel, int viewW, int viewH) {
         Picture p;
@@ -113,6 +134,9 @@ private:
         p.offsetX = st.cfg.offsetWx;
         p.offsetY = st.cfg.offsetWy;
         p.language = st.cfg.uiLanguage;
+        p.district = st.data.districtFilter;
+        p.districtNames = st.cfg.showDistricts;
+        for (float share : st.gameProgress.share) p.gameShare += share;
         // The minimap's icons draw nothing without a marker near enough: its camera, read anew at every
         // frame, is then no part of the picture
         p.minimapDraws = st.minimapSnap.active && st.minimapNear;

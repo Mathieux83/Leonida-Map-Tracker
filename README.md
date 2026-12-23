@@ -9,15 +9,22 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dimouch-design/Leonida-Map-Tracker/releases/latest"><b>⬇️ Télécharger / Download</b></a> ·
-  <a href="#français">Français</a> ·
-  <a href="#english">English</a> ·
-  <a href="README-DE.md">Deutsch</a> ·
-  <a href="CHANGELOG.md">Journal des versions</a>
+  <a href="https://github.com/dimouch-design/Leonida-Map-Tracker/releases/latest"><img src="https://img.shields.io/github/v/release/dimouch-design/Leonida-Map-Tracker?style=for-the-badge&logo=github&label=T%C3%A9l%C3%A9charger%20%2F%20Download&color=8b5cf6" alt="Télécharger / Download"></a>
+  <a href="https://github.com/dimouch-design/Leonida-Map-Tracker/releases"><img src="https://img.shields.io/github/downloads/dimouch-design/Leonida-Map-Tracker/total?style=for-the-badge&label=t%C3%A9l%C3%A9chargements%20%2F%20downloads&color=22c55e" alt="téléchargements / downloads"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/-Journal%20des%20versions-0ea5e9?style=for-the-badge&logo=bookstack&logoColor=white" alt="Journal des versions"></a>
 </p>
 
 <p align="center">
-  <sub>Version 1.33 · build du jeu / game build <code>1794606036</code> · VODKA + ViceHook ou/or VISE · par / by <b>Dimouch-Mod</b><br>
+  <sub>Le mod en 9 langues / <i>The mod in 9 languages</i></sub><br>
+  <a href="#français"><img src="docs/flags/fr.svg" height="14" alt="" title="Français"> Français</a> · <a href="#english"><img src="docs/flags/gb.svg" height="14" alt="" title="English"> English</a> · <a href="README-DE.md"><img src="docs/flags/de.svg" height="14" alt="" title="Deutsch"> Deutsch</a> · <a href="README-ES.md"><img src="docs/flags/es.svg" height="14" alt="" title="Español"> Español</a> · <a href="README-PT-BR.md"><img src="docs/flags/br.svg" height="14" alt="" title="Português (BR)"> Português (BR)</a> · <a href="README-IT.md"><img src="docs/flags/it.svg" height="14" alt="" title="Italiano"> Italiano</a> · <a href="README-PL.md"><img src="docs/flags/pl.svg" height="14" alt="" title="Polski"> Polski</a> · <a href="README-RU.md"><img src="docs/flags/ru.svg" height="14" alt="" title="Русский"> Русский</a> · <a href="README-ZH.md"><img src="docs/flags/cn.svg" height="14" alt="" title="中文"> 中文</a>
+</p>
+
+<p align="center">
+  <a href="https://www.codefactor.io/repository/github/dimouch-design/leonida-map-tracker"><img src="https://www.codefactor.io/repository/github/dimouch-design/leonida-map-tracker/badge" alt="CodeFactor"></a>
+</p>
+
+<p align="center">
+  <sub>Version 1.38 · build du jeu / game build <code>1794606036</code> · VODKA + ViceHook ou/or VISE · par / by <b>Dimouch-Mod</b><br>
   Version dérivée, non officielle, de LeonidaInteractiveMap 1.0.0 (<a href="#licences-and-credits">crédits</a>) · <i>Unofficial derivative, not maintained by the original authors</i></sub>
 </p>
 
@@ -35,10 +42,13 @@ Un plugin `.asi` qui pose les objets à collectionner et les points d'intérêt 
 - 🗺️ **Plus de 4 000 marqueurs** sur la carte de pause, avec une fiche expliquée en français, à la souris comme à la manette.
 - ✅ **Coche automatique** : le mod demande au jeu ce que vous avez trouvé, y compris avant de l'installer pour beaucoup d'objets.
 - 💯 **Onglet 100 %** : ce que le jeu compte, ligne par ligne, et ce qu'il vous reste à faire.
+- 🏙️ **Progression par quartier** : 29 quartiers, leur pourcentage, et une tournée de ce qui manque dans chacun.
 - 📍 **Mini-carte** : les objets manquants les plus proches, avec les repères du jeu ou les icônes du mod (à activer).
 - 🔎 **Filtres, recherche, préréglages** et téléportation, depuis un menu dans le jeu.
 - 🧭 **Itinéraire et tournée** : le GPS du jeu vers l'objet le plus proche, ou une tournée des 10 plus proches, un arrêt après l'autre.
-- 🌍 **Français, anglais, allemand, russe, chinois**, et [votre langue](TRADUIRE.md) si vous voulez l'ajouter.
+- 🎮 **Menu à la manette en jeu** (R3 + ↓) : itinéraire, tournée, téléportation, catégories et affichage, sans lâcher la manette.
+- 🙈 **Cercle de recherche** : sans rien dévoiler, chaque objet manquant n'est montré que dans un cercle de 25 à 150 m.
+- 🌍 **Français, anglais, allemand, russe, chinois**, menus et fiches aussi en **espagnol, portugais du Brésil, italien et polonais** (traduction automatique, à relire), et [votre langue](TRADUIRE.md) si vous voulez l'ajouter.
 
 **Aller à** : [Installation](#installation) · [Raccourcis](#raccourcis) · [Fonctionnalités](#fonctionnalités) · [Ce qui se coche tout seul](#ce-qui-se-coche-tout-seul) · [Problèmes connus](#problèmes-connus)
 
@@ -75,10 +85,10 @@ Un plugin `.asi` qui pose les objets à collectionner et les points d'intérêt 
 <summary><b>Mise à jour, vérification, désinstallation, VISE</b></summary>
 
 - **Avec VISE** (conseillé) : copier les mêmes éléments dans le dossier `plugins` au lieu de `mods`. Le journal est alors `vise.log`, à côté de `vodka.exe`, où les lignes du mod commencent par `[ViceHook] [LeonidaMap]`. Testé avec VISE 0.9.1.
-- **Vérifier que ça marche** : `mods\ViceHook.log` doit contenir une ligne `Initializing LeonidaNativeMap v1.33`.
+- **Vérifier que ça marche** : `mods\ViceHook.log` doit contenir une ligne `Initializing LeonidaNativeMap v1.38`.
 - **Mise à jour** : jeu fermé, remplacer `LeonidaNativeMap.asi` et les dossiers `data` et `icons` (une langue ajoutée par vous et pas encore intégrée au mod est à recopier ensuite dans `data\lang`). Garder `LeonidaNativeMap.ini`, `filters.txt`, `presets.txt`, `progress.json` et `learned_items.txt` : ce sont vos réglages, vos filtres et préréglages, votre progression et les correspondances apprises en jeu.
 - **Un seul mod de carte à la fois** : si `LeonidaMap.asi` (édition d'origine) est dans `mods`, le retirer. Même chose pour une ancienne copie du mod gardée sous un autre nom en `.asi` : elle serait lancée aussi.
-- **Votre progression** est dans `LeonidaMap\progress.json`, avec une copie de secours à côté (`progress.json.bak`). Pour repartir de zéro, supprimer les deux, jeu fermé. Le dossier `LeonidaMap\backups` garde en plus une copie par jour de jeu (les cinq dernières) : pour revenir à l'une d'elles, jeu fermé, la copier à la place de `progress.json`.
+- **Votre progression** est dans `LeonidaMap\progress.json`, avec une copie de secours à côté (`progress.json.bak`). Pour repartir de zéro, supprimer les deux, jeu fermé. Le dossier `LeonidaMap\backups` garde en plus une copie par jour de jeu (les cinq dernières) : pour revenir à l'une d'elles, **Réglages > Synchronisation avec le jeu > Restaurer ma progression** (deux clics sur la copie). La progression remplacée reste dans cette liste. À la main, jeu fermé : copier la copie à la place de `progress.json`.
 - **Désinstaller** : supprimer `LeonidaNativeMap.asi` et le dossier `LeonidaMap`.
 
 </details>
@@ -93,6 +103,7 @@ Un plugin `.asi` qui pose les objets à collectionner et les points d'intérêt 
 | `G` | Se téléporter au point survolé |
 | `U` | Itinéraire : en jeu, vers l'objet non trouvé le plus proche de vos filtres ; sur la carte, vers le point survolé (à nouveau : l'efface). Le suivant est choisi tout seul après chaque trouvaille |
 | `Maj` + `U` | Tournée : les 10 objets les plus proches (de vos filtres en jeu, de la catégorie du point survolé sur la carte), un arrêt après l'autre |
+| R3 + ↓ (manette) | En jeu : ouvrir ou fermer le menu à la manette |
 | `Tab` | Changer de source (MapGenie, Gamersky, les deux) |
 | `[` / `]` | Ajuster le délai de synchronisation de la carte (±5 ms) ; en jeu, avec Ctrl, celui de la mini-carte quand elle montre les icônes du mod. Ce sont les deux touches à droite de P : `^` et `$` sur un clavier AZERTY, `è` et `¨` sur un clavier suisse |
 
@@ -105,9 +116,9 @@ Un plugin `.asi` qui pose les objets à collectionner et les points d'intérêt 
 - **Icônes au choix**, séparément du thème : réglage « Icônes » : celles du thème, « Style jeu » (comme les lieux du jeu), « Pastilles » (rondes, en couleur) ou « Sombres ».
 - **Plus de 4 000 marqueurs MapGenie** (et ceux de Gamersky, dont ses 106 coffres jaunes, ajoutés aussi à MapGenie) posés au bon endroit sur la carte du jeu, y compris sur écran ultralarge, sans clignotement pendant les déplacements.
 - **Fiche détaillée** au survol d'une icône : titre, emplacement expliqué en français (3 155 descriptions traduites), distance, et si l'objet est déjà collecté.
-- **À la souris comme à la manette** : la fiche s'ouvre aussi quand le sélecteur de la manette passe sur une icône.
+- **À la souris comme à la manette** : la fiche s'ouvre aussi quand le sélecteur de la manette passe sur une icône ; **maintenir Y/△** la marque trouvée, **maintenir X/□** y téléporte (loin des icônes du jeu, X pose aussi un repère du jeu : un appui court sur X le retire).
 - **Guide de configuration** à la première ouverture de la carte : langue, marqueurs, premier filtre, mini-carte, son… Il se rouvre depuis les réglages.
-- **Menu** (touche `N`) : filtres par catégorie, recherche, réglages, langue (français, anglais, allemand, russe, chinois). Vos filtres sont **gardés d'une partie à l'autre**.
+- **Menu** (touche `N`) : filtres par catégorie, recherche, réglages, langue (français, anglais, allemand, russe, chinois ; menus aussi en espagnol, portugais du Brésil, italien et polonais). Vos filtres sont **gardés d'une partie à l'autre**.
 - **Vos préréglages de filtres** : enregistrez jusqu'à 8 sélections sous un nom (« Cartes », « Braquages »…) avec `+` dans l'onglet Filtres, et passez de l'une à l'autre d'un clic.
 - **Traductions ouvertes** : chaque langue est un simple fichier texte. Vous pouvez ajouter la vôtre, avec l'aide d'une IA, et la proposer : voir [TRADUIRE.md](TRADUIRE.md).
 - **Téléportation** vers un point (touche `G`), au sol ou à la surface de l'eau, avec retour au départ si aucun sol n'est trouvé, et **marquage manuel** (touche `C`).
@@ -121,6 +132,17 @@ Un plugin `.asi` qui pose les objets à collectionner et les points d'intérêt 
 - **Itinéraire** (`U`) : en jeu, le mod pose la destination du jeu, avec son trajet GPS, sur l'objet non trouvé le plus proche de vos filtres ; sur la carte, sur le point survolé. Dès que l'objet est trouvé, la destination passe au plus proche restant de sa catégorie.
 - **Tournée** (`Maj` + `U`) : les 10 objets les plus proches (de 5 à 20), et à chaque arrêt le plus proche des arrêts restants. La destination avance toute seule quand l'objet est trouvé, ou quand vous êtes passé tout près puis repartis ; « Tournée finie ! » au bout.
 - Les deux se lancent aussi depuis la fiche, menu ouvert : boutons « ➜ Itinéraire » et « ⟳ Tournée ».
+
+#### 🎮 Menu à la manette
+- **R3 + croix bas**, en jeu (pas sur la carte de pause) : un petit menu qui garde la main sur la manette. Croix haut et bas pour choisir, gauche et droite pour régler, A/✕ pour valider, B/○ pour quitter.
+- En haut, votre progression, l'objet le plus proche (ou l'arrêt de la tournée) et combien il en reste à moins de 200 m.
+- **Itinéraire**, **tournée** et **téléportation** vers le plus proche, pour tous vos filtres ou une seule catégorie ; longueur de la tournée ; cercle de recherche ; marquer comme trouvé.
+- **Affichage** : cacher les icônes sur la carte, changer la mini-carte (jusqu'à « Rien »), cacher les objets trouvés.
+- Menu ouvert, ses boutons sont retirés au jeu ; en voiture, la conduite reste au jeu. Le raccourci se change dans les réglages (section Touches) ; `pad_menu=0` dans le `.ini` le coupe.
+
+#### 🙈 Cercle de recherche (sans rien dévoiler)
+- Réglage « Cercle de recherche » (section Sur la carte, ou menu à la manette) : 25, 50, 100 ou 150 m. Chaque objet pas encore trouvé n'est montré que par un cercle qui le contient, toujours le même ; l'objet n'est jamais au milieu.
+- L'itinéraire, la tournée, la téléportation et la mini-carte visent le cercle ; la fiche cache le texte du guide. Bloqué ? « Montrer l'endroit exact », dans la fiche ou le menu à la manette.
 
 <p align="center">
   <img src="docs/images/itineraire.webp" alt="Destination du jeu posée par le mod sur un seau à 83 m, repère du jeu avec l'icône du mod" width="70%">
@@ -138,6 +160,12 @@ Un plugin `.asi` qui pose les objets à collectionner et les points d'intérêt 
   <img src="docs/images/onglet-100-fr.webp" alt="Le menu du mod : onglet 100 %, une ligne choisie, et le filtre 100 %" width="100%">
   <br><sub>L'onglet 100 %, une ligne choisie (seuls ses points restants sont affichés) et le filtre 100 %. Menu du mod dessiné hors du jeu, avec les chiffres d'une vraie partie.</sub>
 </p>
+
+#### 🏙️ Progression par quartier
+- Dans l'onglet 100 %, **« Par quartier »** range ce qui est sur la carte en 29 quartiers, avec leur pourcentage et ce qu'il reste, les plus avancés d'abord. L'histoire et l'argent gagné n'y sont pas : ils n'ont pas de place sur la carte.
+- **Un clic sur un quartier** ne montre que ce qui y manque, sur la carte et la mini-carte, et propose une **tournée** limitée à lui. Un second clic rend vos filtres.
+- Sur la grande carte vue de loin, chaque quartier porte son nom et son pourcentage (réglage « Quartiers sur la carte »). À la manette : ligne « Quartier » du menu en jeu.
+- Avec les marqueurs MapGenie seulement. MapGenie ne donne que le centre de ses lieux : un objet proche d'une frontière peut être rangé chez le voisin, et `data/districts.txt` permet de le corriger.
 
 #### 📋 Suivi de collecte
 - Un panneau indique, groupe par groupe, combien il reste à trouver, avec une barre de progression.
@@ -252,7 +280,7 @@ Tout se règle dans le menu (`N`, onglet Réglages). Les réglages sont enregist
 
 | Réglage du menu | Clé du fichier | Valeurs |
 |---|---|---|
-| Langue de l'interface | `ui_language` | `fr`, `en`, `de`, `ru`, `zh` |
+| Langue de l'interface | `ui_language` | `fr`, `en`, `de`, `ru`, `zh`, `es`, `pt-BR`, `it`, `pl` |
 | Thème des icônes et du menu | `icon_style` | `neon` (par défaut), `arcade`, `stickers`, `ember` |
 | Icônes | `icon_set` | `theme` (par défaut), `game`, `dots`, `dark` |
 | Suivi de collecte sur la carte | `show_tracker` | `1` / `0` |
@@ -275,7 +303,8 @@ Tout se règle dans le menu (`N`, onglet Réglages). Les réglages sont enregist
 | *(fichier seulement)* taille des icônes du mod sur la mini-carte | `minimap_icon_scale` | de `0.4` à `2`, `0.78` par défaut |
 | Délai de synchronisation automatique, délai fixe | `auto_sync`, `sync_delay_ms` | `1` / `0` ; ms de -50 à 150, `40` par défaut ; sur la carte `[` `]` |
 | Touches | `menu_key`, `overlay_toggle_key`, `quick_collect_key`, `quick_teleport_key`, `quick_source_key` | `N`, `O`, `C`, `G`, `TAB` par défaut ; `none` pour aucune |
-| *(fichier seulement)* image copiée dans la fenêtre, comme sous Wine | `overlay_copy` | `1` / `0` (par défaut) |
+| Quartiers sur la carte | `show_districts` | `1` (par défaut) / `0` |
+| *(fichier seulement)* image copiée dans la fenêtre, comme sous Wine | `overlay_copy` | `1` toujours / `0` jamais pour ReShade ; sans la ligne (par défaut), seulement avec ReShade |
 
 Les icônes de la mini-carte se changent dans `LeonidaMap\data\minimap_icons.txt`, une ligne par famille.
 
@@ -296,7 +325,7 @@ Les icônes de la mini-carte se changent dans `LeonidaMap\data\minimap_icons.txt
 |---|---|
 | Jeu | build `1794606036` (Xbox Series 1.0.2.1) uniquement |
 | Environnement | VODKA avec ViceHook 0.10.0 ou 0.3.3, ou **VISE 0.9.1 (conseillé)** (testés). Devrait aussi fonctionner sur les autres ports qui ont cette version du jeu et ViceHook, mais ce n'est pas testé : [dites-nous si c'est le cas](https://github.com/dimouch-design/Leonida-Map-Tracker/issues). PengVIn (Linux natif) : version expérimentale, non testée en jeu |
-| Contrôles | clavier et souris ; manette pour parcourir la carte |
+| Contrôles | clavier et souris ; manette pour parcourir la carte et pour le menu en jeu |
 | Autres mods | utilisé avec Kerosene et Dispatch Life sans conflit constaté ; touches communes avec TrueKeys (voir ci-dessus) |
 
 Sur un autre build, l'affichage sur la carte, la synchronisation et les repères se désactivent. Testé sur une seule machine.
@@ -330,7 +359,10 @@ A `.asi` plugin that puts collectibles and points of interest **on the game's ow
 - 📍 **Minimap**: the nearest missing items, shown with the game's own blips or the mod's icons (turn it on in the menu).
 - 🔎 **Filters, search, presets** and teleport, from a menu inside the game.
 - 🧭 **Route and tour**: the game's GPS to the nearest item, or a tour of the 10 nearest ones, one stop after another.
-- 🌍 **English, French, German, Russian, Chinese**, and [your language](TRADUIRE.md#translating-leonida-map-tracker) if you want to add it: each one is a plain text file.
+- 🎮 **Controller menu while playing** (R3 + ↓): route, tour, teleport, categories and display, without letting go of the controller.
+- 🏙️ **Progress by district**: 29 districts, how far along each one is, and a tour of what is left in it.
+- 🙈 **Search circle**: no spoilers, each missing item is only shown in a circle of 25 to 150 m.
+- 🌍 **English, French, German, Russian, Chinese**, menus and marker cards also in **Spanish, Brazilian Portuguese, Italian and Polish** (machine translation, proofreading welcome), and [your language](TRADUIRE.md#translating-leonida-map-tracker) if you want to add it: each one is a plain text file.
 
 **Jump to**: [Installation](#installation-1) · [Keys](#keys) · [Features](#features) · [What gets ticked automatically](#what-gets-ticked-automatically) · [Known issues](#known-issues)
 
@@ -359,10 +391,10 @@ A `.asi` plugin that puts collectibles and points of interest **on the game's ow
 <summary><b>Updating, checking, uninstalling, VISE</b></summary>
 
 - **With VISE** (recommended): copy the same items into the `plugins` folder instead of `mods`. The log is then `vise.log`, beside `vodka.exe`, where the mod's lines start with `[ViceHook] [LeonidaMap]`. Tested with VISE 0.9.1.
-- **Check that it works**: `mods\ViceHook.log` must contain a line `Initializing LeonidaNativeMap v1.33`.
+- **Check that it works**: `mods\ViceHook.log` must contain a line `Initializing LeonidaNativeMap v1.38`.
 - **Updating**: with the game closed, replace `LeonidaNativeMap.asi` and the `data` and `icons` folders (copy back afterwards into `data\lang` a language of your own not yet part of the mod). Keep `LeonidaNativeMap.ini`, `filters.txt`, `presets.txt`, `progress.json` and `learned_items.txt`: they hold your settings, filters and presets, progress and the matches learnt in game.
 - **One map mod at a time**: remove `LeonidaMap.asi` (original edition) if present, and any older copy of this mod kept under another `.asi` name: it would be loaded too.
-- **Your progress** is in `LeonidaMap\progress.json`, with a backup beside it (`progress.json.bak`). To start again from zero, delete both with the game closed. The `LeonidaMap\backups` folder also keeps one copy per day played (the last five): to go back to one, with the game closed, copy it over `progress.json`.
+- **Your progress** is in `LeonidaMap\progress.json`, with a backup beside it (`progress.json.bak`). To start again from zero, delete both with the game closed. The `LeonidaMap\backups` folder also keeps one copy per day played (the last five): to go back to one, **Settings > Game Sync > Restore My Progress** (two clicks on the copy). The progress it replaces stays in that list. By hand, with the game closed: copy it over `progress.json`.
 - **Uninstalling**: delete `LeonidaNativeMap.asi` and the `LeonidaMap` folder.
 
 </details>
@@ -377,6 +409,7 @@ A `.asi` plugin that puts collectibles and points of interest **on the game's ow
 | `G` | Teleport to the hovered point |
 | `U` | Route: while playing, to the nearest item left in your filters; on the map, to the hovered point (again: clears it). The next one is picked after each find |
 | `Shift` + `U` | Tour: the 10 nearest items (of your filters while playing, of the hovered point's category on the map), one stop after another |
+| R3 + ↓ (controller) | While playing: open or close the controller menu |
 | `Tab` | Switch source (MapGenie, Gamersky, both) |
 | `[` / `]` | Map sync delay (±5 ms); while playing, with Ctrl, the minimap's when it shows the mod's icons. They are the two keys to the right of P, whatever the keyboard calls them |
 
@@ -389,13 +422,16 @@ If the icons lag behind or run ahead while the map moves, try **Automatic Sync D
 - **Icons drawn for the mod**, one per family of items, in **four themes**: Neon, Arcade, Stickers and Ember. The menu, the cards and the collection tracker take the same look. Change the theme with one click, at the top of the settings.
 - **Pick the icons apart from the theme**: the "Icons" setting has the theme's own, "As the game" (like the places of the game), "Dots" (round, in full colour) or "Dark".
 - **Setup guide** the first time you open the map: language, markers, your first filter, minimap, sound… It can be opened again from the settings.
-- **On the pause map**: 4,000+ MapGenie markers (plus Gamersky's, whose 106 yellow boxes are added to MapGenie too) at the right place, ultrawide included, no flicker while panning. A detailed card on hover (title, location, distance, collected or not), **with the mouse or the controller's map selector**. Menu (`N`) with filters (**kept from one session to the next**), **your own filter presets** (up to 8 named selections, one click to switch), search and settings; teleport (`G`) and manual marking (`C`).
+- **On the pause map**: 4,000+ MapGenie markers (plus Gamersky's, whose 106 yellow boxes are added to MapGenie too) at the right place, ultrawide included, no flicker while panning. A detailed card on hover (title, location, distance, collected or not), **with the mouse or the controller's map selector**. With the controller, **hold Y/△** on the card's item to mark it found, **hold X/□** to teleport there (away from the game's icons, X also adds a game marker: a short press on X removes it). Menu (`N`) with filters (**kept from one session to the next**), **your own filter presets** (up to 8 named selections, one click to switch), search and settings; teleport (`G`) and manual marking (`C`).
 <p align="center">
   <img src="docs/images/themes.webp" alt="The mod's menu in its four themes: Neon, Arcade, Stickers and Ember" width="100%">
   <br><sub>The menu in its four themes: Neon, Arcade, Stickers and Ember (drawn by the mod outside the game).</sub>
 </p>
 
 - **Route and tour**: `U` sets the game's destination, with its GPS route, on the nearest item left in your filters (on the map: on the hovered point); once it is found, the destination moves to the nearest one left of its category. `Shift` + `U` starts a tour of the 10 nearest items (5 to 20), each stop the nearest of those left; the destination moves on by itself when the item is found, or when you have been close and walked away. Both also start from the card, menu open ("➜ Route" and "⟳ Tour").
+- **Controller menu**: R3 + D-pad down while playing (not on the pause map) opens a small menu: your progress, the nearest item (or the tour's stop) and how many are left within 200 m; route, tour and teleport to the nearest, for all your filters or one category; tour length; search circle; mark as found; and a **Display** section (icons on the map, the minimap's mode down to "None", found items shown or hidden). Up and down to choose, left and right to change, A/✕ to confirm, B/○ to quit. While it is open its buttons are taken from the game; in a car, driving stays with the game. The shortcut can be changed in the settings (Keys section); `pad_menu=0` in the `.ini` turns it off.
+- **Progress by district**: in the 100% tab, "By district" sorts what is on the map into 29 districts, with how far along each one is and what is left. A click shows only what is left there and offers a tour of it; a second click gives your filters back. On the big map seen from far, each district has its name and percentage ("Districts on the map" setting, `show_districts`). With a controller: the "District" line of the in-game menu. MapGenie's markers only; an item near a border may be in the district next door, `data/districts.txt` sets it right.
+- **Search circle (no spoilers)**: the "Search circle" setting (On the map section, or the controller menu): 25, 50, 100 or 150 m. Each item not found yet is only shown as a circle that holds it, always the same one; the item is never in its middle. Routes, tours, teleports and the minimap go to the circle; the card hides the guide's text. Stuck? "Show the exact spot", in the card or the controller menu.
 
 <p align="center">
   <img src="docs/images/itineraire.webp" alt="The game's destination set by the mod on a bucket 83 m away, a game blip with the mod's icon" width="70%">
@@ -486,7 +522,7 @@ Allow a few seconds to a minute after a pickup, and stay close: proximity tickin
 |---|---|
 | Game | build `1794606036` (Xbox Series 1.0.2.1) only |
 | Environment | VODKA with ViceHook 0.10.0 or 0.3.3, or **VISE 0.9.1 (recommended)** (tested). Other ports with this build and ViceHook should work, [tell us if they do](https://github.com/dimouch-design/Leonida-Map-Tracker/issues). PengVIn (native Linux): experimental build, not tested in the game |
-| Controls | keyboard and mouse; controller to browse the map |
+| Controls | keyboard and mouse; controller to browse the map and for the in-game menu |
 | Other mods | used with Kerosene and Dispatch Life, no conflict seen; keys shared with TrueKeys (see above) |
 
 On another build, the map display, the game sync and the blips switch themselves off. Tested on one machine only.
@@ -532,6 +568,7 @@ Leonida-Map-Tracker is an **unofficial derivative** of **LeonidaInteractiveMap 1
 - **Code**: MIT, see [LICENSE](LICENSE). Original project © LeonidaInteractiveMap Contributors; Leonida-Map-Tracker changes © Dimouch-Mod.
 - **`assets/data/game_items.txt`**: generated from the game ids listed by [Save Garage](https://github.com/NotHGM/save-garage) (NotHGM), and therefore distributed under **GPL-3.0**, see [assets/data/game_items.LICENSE.md](assets/data/game_items.LICENSE.md).
 - **Game categories, minimap icons and the controller's selector**: own research of Leonida-Map-Tracker, read from the game while it runs.
+- **Controller menu, search circle, routes and tours**: ideas and methods of [CompletionistVI](https://github.com/bigFloofster/completionistVI) by bigFloofster, rewritten in C++; the names of the game's controls read and switched off by the controller menu are theirs. MIT, see [licenses/CompletionistVI-MIT.txt](licenses/CompletionistVI-MIT.txt).
 - **List of the 100% checklist** (lines, goals, weights and codes): [SumoNoir Achievements](https://github.com/Sumo1433/SumoNoir-Achievements), © 2026 SumoNoir, MIT, see [licenses/SumoNoir-Achievements-MIT.txt](licenses/SumoNoir-Achievements-MIT.txt). The mod asks the game itself for the figures.
 - **Positions of doubloons and basketball hoops**: map data from [jeanropke's interactive map](https://jeanropke.github.io/GTAVIMap/).
 - **Map icons and the four themes**: drawn for Leonida-Map-Tracker, MIT like the code. The flat packs ("As the game", "Dots", "Dark") use glyphs from [Material Design Icons](https://pictogrammers.com/library/mdi/), © Pictogrammers, Apache-2.0, see [licenses/Material-Design-Icons-Apache-2.0.txt](licenses/Material-Design-Icons-Apache-2.0.txt).

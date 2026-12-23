@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <string>
 #include <unordered_set>
+#include <vector>
 #include <utility>
 #include "coords.h"
 
@@ -41,6 +42,17 @@ struct Config {
     std::string routeKeyName         = "U";
     bool routeNext = true;  // the marker routed to is found: a route to the nearest one left of its category
     int tourLength = 10;    // stops of a tour (Shift + Route key), 5 to 20
+    bool padMenu = true;    // the controller menu while playing (pad_menu.h)
+    int padMenuCombo = 0;   // its shortcut, PadCombo: R3 + down, up, left, right, or L3 + R3
+    // On the game's map, the controller button HELD on the card's marker (map_pad.h, XInput bits; 0 = none):
+    // found, as C, and teleport, as G
+    uint32_t mapPadCollect = 0x8000;   // Y / triangle
+    uint32_t mapPadTeleport = 0x4000;  // X / square
+    // Anti-spoiler: an uncollected marker shows only a circle of this many metres that holds it, never in its
+    // middle; 0 = the exact spot. The card's button shows one marker's exact spot.
+    int searchCircleM = 0;
+    bool showDistricts = true;  // the districts' names and progress on the game's map, seen from far
+    static constexpr int kSearchCircles[] = {0, 25, 50, 100, 150};
 
     // Overlay display & motion-sync settings
     // Code of a data/lang/<code>.txt file ("en", "fr", "zh", "pt-BR"…); empty until chosen
@@ -83,7 +95,7 @@ struct Config {
     static constexpr int kCursorProbeMax = 2;
 #endif
     int cursorProbe = 0;
-    bool overlayCopy = false;  // picture copied to the window (as under Wine), to try that mode on Windows
+    int overlayCopy = -1;  // picture copied to the window (as under Wine): 1 always, 0 not for ReShade, -1 the mod decides (reshade.h)
     bool statProbe = false;  // research: read the statistics of data/stat_probe.txt once, results to stat_probe_results.txt
     bool minimapBlipCatalog = false;  // research: show the candidates of data/minimap_catalog.txt around the player once
     float trackerX         = -1.0f;  // free position in DIPs after a mouse drag; negative = use trackerCorner
@@ -150,6 +162,14 @@ struct Config {
 // Locked: not read, so never written over before it could be.
 enum class ProgressLoad { Absent, Read, Damaged, Locked, Restored };
 
+// A copy of the progress the player can go back to (the "backups" folder)
+struct ProgressCopy {
+    std::string stamp;            // "20261221": as that day began, "20261223-140512": just before a restoration
+    std::unordered_set<std::string> collected;
+    bool readable = false;        // false too when it holds nothing
+    bool beforeRestore() const { return stamp.size() > 8; }
+};
+
 struct ProgressStore {
     std::unordered_set<std::string> collected;
 
@@ -175,10 +195,18 @@ struct ProgressStore {
 
     // A copy of the progress as it is at the first start of each day, in "backups" beside it
     // ("progress-20261219.json"), the last `keep` days kept. The .bak is replaced at every mark, so it does
-    // not protect from many marks set by mistake; these do. Never read by the mod: to take one back, the
-    // player copies it over progress.json. False: no copy made (there is one for that day, or it failed).
+    // not protect from many marks set by mistake; these do. Taken back from the menu (restore), or by hand
+    // over progress.json. False: no copy made (there is one for that day, or it failed).
     static bool keepDatedCopy(const std::filesystem::path& jsonPath, const std::string& day, int keep = 5);
     static std::string today();  // "20261219"
+    static std::string now();    // "20261219-140512"
+
+    // The copies of the "backups" folder, newest first; the files with other names are left out.
+    static std::vector<ProgressCopy> copies(const std::filesystem::path& jsonPath);
+    // The copy takes the place of the whole progress, on the disk then here. The progress it replaces is first
+    // written beside the others ("before-restore-<stamp>.json", the last `keep` kept), unless a copy already holds
+    // the same: trying several copies in turn must not push out the one of the start. False: nothing changed.
+    bool restore(const std::filesystem::path& jsonPath, const ProgressCopy& copy, const std::string& stamp, int keep = 3);
 
     static bool parse(const std::string& text, std::unordered_set<std::string>& out);
     // The whole keys still readable in a cut or damaged file

@@ -30,9 +30,12 @@
 #include "../src/native_map_cam.h"
 #include "../src/vise_icons.h"
 #include "../src/route_plan.h"
+#include "../src/pad_menu.h"
+#include "../src/search_circle.h"
 #include "../src/tile_manager.h"
 #include "../src/collect_notice.h"
 #include "../src/overlay_style.h"
+#include "../src/reshade.h"
 #include "../src/pin_sprites.h"
 #include "../src/redraw_gate.h"
 #include "../src/safe_file.h"
@@ -218,6 +221,22 @@ int main(int argc, char** argv) {
     // 1. Config INI, ui_language & sync_delay_ms round-trip tests (pure KB/M, no gamepad)
     lmap::Config cfg;
     cfg.parseKeys();
+    {
+        // The copied picture: asked in the .ini, refused there, or left to the mod, which takes it with ReShade (#21)
+        using lmap::copyWanted;
+        CHECK(!copyWanted(-1, false) && copyWanted(-1, true) && !copyWanted(0, true) && copyWanted(1, false) && copyWanted(1, true));
+        CHECK(lmap::loadedModuleExports("CreateFileW") && !lmap::loadedModuleExports("no_such_export") && !lmap::reshadeLoaded());
+        lmap::Config copy;
+        CHECK(copy.overlayCopy == -1 && copy.save(tmpIni));
+        lmap::Config left;
+        CHECK(left.load(tmpIni) && left.overlayCopy == -1);  // not written: still left to the mod
+        for (int asked : {0, 1}) {
+            copy.overlayCopy = asked;
+            CHECK(copy.save(tmpIni));
+            lmap::Config again;
+            CHECK(again.load(tmpIni) && again.overlayCopy == asked);
+        }
+    }
     CHECK(cfg.menuKey == 'N');
     CHECK(cfg.overlayToggleKey == 'O');
     CHECK(cfg.quickCollectKey == 'C');
@@ -601,6 +620,276 @@ int main(int argc, char** argv) {
         vh::api() = saved;
         std::printf("[PASS] Ground native: aligned buffers for any caller\n");
     }
+
+    // The controller menu (pad_menu.h): opened by its shortcut, moved and closed on presses
+    {
+        using lmap::PadCommand;
+        lmap::PadMenu menu;
+        uint32_t hidden = 0;  // the lines the overlay hides now
+        const auto look = [&](std::initializer_list<lmap::PadButton> held, int combo = 0, bool allowed = true) {
+            lmap::PadState s;
+            for (auto b : held) s.down[b] = true;
+            return menu.update(s, combo, allowed, hidden);
+        };
+        CHECK(look({lmap::kPadDown}) == PadCommand::None && !menu.open());  // the D-pad alone: nothing
+        CHECK(look({}) == PadCommand::None);
+        CHECK(look({lmap::kPadR3}) == PadCommand::None && !menu.open());
+        CHECK(look({lmap::kPadR3, lmap::kPadDown}) == PadCommand::None && menu.open() && menu.row() == 0);
+        CHECK(look({lmap::kPadR3, lmap::kPadDown}) == PadCommand::None && menu.open());  // held: no second toggle
+        CHECK(look({lmap::kPadR3}) == PadCommand::None && menu.row() == 0);  // down released, R3 still held
+        CHECK(look({lmap::kPadR3, lmap::kPadUp}) == PadCommand::None && menu.row() == 0);  // R3 held: no move
+        CHECK(look({}) == PadCommand::None && menu.open());
+        CHECK(look({lmap::kPadDown}) == PadCommand::None && menu.row() == 1);
+        CHECK(look({lmap::kPadDown}) == PadCommand::None && menu.row() == 1);  // held: one step only
+        CHECK(look({}) == PadCommand::None);
+        CHECK(look({lmap::kPadUp}) == PadCommand::None && menu.row() == 0);
+        CHECK(look({}) == PadCommand::None);
+        CHECK(look({lmap::kPadUp}) == PadCommand::None && menu.row() == lmap::kPadRows - 1);  // round to the bottom
+        CHECK(look({}) == PadCommand::None);
+        CHECK(look({lmap::kPadAccept}) == PadCommand::None && !menu.open());  // Close
+        // Route and tour close it: the player drives off
+        look({lmap::kPadR3, lmap::kPadDown});
+        CHECK(menu.open() && look({}) == PadCommand::None);
+        CHECK(look({lmap::kPadAccept}) == PadCommand::Route && !menu.open());
+        look({});
+        look({lmap::kPadR3, lmap::kPadDown});
+        look({});
+        look({lmap::kPadDown});
+        look({});
+        CHECK(menu.row() == 1 && look({lmap::kPadAccept}) == PadCommand::Tour && !menu.open());
+        // The category line: left and right change it, Accept too, the menu stays
+        look({lmap::kPadR3, lmap::kPadDown});
+        for (int i = 0; i < 2; ++i) { look({}); look({lmap::kPadDown}); }
+        look({});
+        // Teleport: off to the item, the menu closes
+        CHECK(menu.row() == static_cast<int>(lmap::PadRow::Teleport));
+        CHECK(look({lmap::kPadAccept}) == PadCommand::Teleport && !menu.open());
+        look({});
+        look({lmap::kPadR3, lmap::kPadDown});
+        for (int i = 0; i < 3; ++i) { look({}); look({lmap::kPadDown}); }
+        look({});
+        CHECK(menu.row() == static_cast<int>(lmap::PadRow::District));
+        CHECK(look({lmap::kPadRight}) == PadCommand::DistrictNext && look({}) == PadCommand::None);
+        CHECK(look({lmap::kPadLeft}) == PadCommand::DistrictPrev && look({}) == PadCommand::None);
+        CHECK(look({lmap::kPadAccept}) == PadCommand::DistrictNext && menu.open());
+        look({});
+        look({lmap::kPadDown});
+        look({});
+        CHECK(menu.row() == static_cast<int>(lmap::PadRow::Category));
+        CHECK(look({lmap::kPadRight}) == PadCommand::CategoryNext && look({}) == PadCommand::None);
+        CHECK(look({lmap::kPadLeft}) == PadCommand::CategoryPrev && look({}) == PadCommand::None);
+        CHECK(look({lmap::kPadAccept}) == PadCommand::CategoryNext && menu.open());
+        // The tour's length and the search circle: left and right change them, Accept goes up, the menu stays
+        look({});
+        look({lmap::kPadDown});
+        look({});
+        CHECK(menu.row() == static_cast<int>(lmap::PadRow::TourLength));
+        CHECK(look({lmap::kPadRight}) == PadCommand::TourLonger && look({}) == PadCommand::None);
+        CHECK(look({lmap::kPadLeft}) == PadCommand::TourShorter && look({}) == PadCommand::None);
+        CHECK(look({lmap::kPadAccept}) == PadCommand::TourLonger && menu.open());
+        look({});
+        look({lmap::kPadDown});
+        look({});
+        CHECK(menu.row() == static_cast<int>(lmap::PadRow::SearchCircle));
+        CHECK(look({lmap::kPadRight}) == PadCommand::CircleLarger && look({}) == PadCommand::None);
+        CHECK(look({lmap::kPadLeft}) == PadCommand::CircleSmaller && look({}) == PadCommand::None);
+        // "Exact spot" hidden (no route to a circle): the move goes past it
+        hidden = lmap::padRowBit(lmap::PadRow::Reveal);
+        look({lmap::kPadDown});
+        look({});
+        CHECK(menu.row() == static_cast<int>(lmap::PadRow::Collect));
+        CHECK(look({lmap::kPadAccept}) == PadCommand::Collect && menu.open());  // found: stays open
+        look({});
+        CHECK(look({lmap::kPadLeft}) == PadCommand::None);  // left and right only on the lines with a value
+        look({});
+        // Shown: it can be chosen; hidden again while on it, the menu goes to the next line
+        hidden = 0;
+        look({lmap::kPadUp});
+        look({});
+        CHECK(menu.row() == static_cast<int>(lmap::PadRow::Reveal) && look({lmap::kPadAccept}) == PadCommand::Reveal && menu.open());
+        look({});
+        hidden = lmap::padRowBit(lmap::PadRow::Reveal) | lmap::padRowBit(lmap::PadRow::Route);  // never the first
+        look({});
+        CHECK(menu.row() == static_cast<int>(lmap::PadRow::Collect));
+        hidden = 0;
+        // The display section: the icons on the map and the found ones shown or hidden, the minimap's mode
+        look({lmap::kPadDown});
+        look({});
+        CHECK(menu.row() == static_cast<int>(lmap::PadRow::MapIcons));
+        CHECK(look({lmap::kPadLeft}) == PadCommand::ToggleMapIcons && look({}) == PadCommand::None);
+        CHECK(look({lmap::kPadAccept}) == PadCommand::ToggleMapIcons && menu.open());
+        look({});
+        look({lmap::kPadDown});
+        look({});
+        CHECK(look({lmap::kPadLeft}) == PadCommand::MinimapPrev && look({}) == PadCommand::None);
+        CHECK(look({lmap::kPadRight}) == PadCommand::MinimapNext && look({}) == PadCommand::None);
+        look({lmap::kPadDown});
+        look({});
+        CHECK(menu.row() == static_cast<int>(lmap::PadRow::Collected) && look({lmap::kPadRight}) == PadCommand::ToggleCollected);
+        look({});
+        look({lmap::kPadDown});
+        look({});
+        CHECK(menu.row() == static_cast<int>(lmap::PadRow::Close));
+        for (int i = 0; i < 4; ++i) { look({lmap::kPadUp}); look({}); }  // back on "found"
+        CHECK(menu.row() == static_cast<int>(lmap::PadRow::Collect));
+        CHECK(look({lmap::kPadBack}) == PadCommand::None && !menu.open());
+        // Opened, then the mod's menu or the game's map: closed
+        look({lmap::kPadR3, lmap::kPadDown});
+        CHECK(menu.open() && look({}, 0, false) == PadCommand::None && !menu.open());
+        CHECK(look({lmap::kPadR3, lmap::kPadDown}, 0, false) == PadCommand::None && !menu.open());
+        look({}, 0, true);
+        // The shortcut again closes it; other shortcuts
+        look({lmap::kPadR3, lmap::kPadDown});
+        look({});
+        CHECK(menu.open() && look({lmap::kPadR3, lmap::kPadDown}) == PadCommand::None && !menu.open());
+        look({});
+        const int sticks = static_cast<int>(lmap::PadCombo::L3R3);
+        CHECK(look({lmap::kPadR3, lmap::kPadDown}, sticks) == PadCommand::None && !menu.open());
+        look({}, sticks);
+        CHECK(look({lmap::kPadL3, lmap::kPadR3}, sticks) == PadCommand::None && menu.open());
+        look({}, sticks);
+        const int left = static_cast<int>(lmap::PadCombo::R3Left);
+        CHECK(look({lmap::kPadR3, lmap::kPadLeft}, left) == PadCommand::None && !menu.open());
+        // Names in the .ini
+        for (int c = 0; c < lmap::kPadCombos; ++c) CHECK(lmap::padComboFromName(lmap::padComboName(c), -1) == c);
+        CHECK(lmap::padComboFromName("x", 3) == 3 && std::string(lmap::padComboName(9)) == "down");
+        CHECK(lmap::padComboMask(0) == ((1u << lmap::kPadR3) | (1u << lmap::kPadDown)) &&
+              lmap::padComboMask(sticks) == ((1u << lmap::kPadR3) | (1u << lmap::kPadL3)));
+        // The game's names of its controls: joaat, lower case
+        static_assert(lmap::controlHash("ganglocationcleared") == 0x7B9F9321u);
+        CHECK(lmap::controlHash("INPUT_JUMP") == lmap::controlHash("input_jump"));
+    }
+    std::printf("[PASS] Controller menu: shortcut, moves, lines and closing\n");
+    // The controller on the game's map (map_pad.h, issue 19): a button held on the card's marker, once per press
+    {
+        using lmap::MapPadAction;
+        const uint32_t Y = lmap::MAPPAD_Y, X = lmap::MAPPAD_X;
+        lmap::MapPadHold hold;
+        CHECK(hold.update(Y, Y, X, true, 0.2) == MapPadAction::None && hold.holding() == MapPadAction::Collect);
+        CHECK(hold.progress() > 0.3f && hold.progress() < 0.5f);
+        CHECK(hold.update(Y, Y, X, true, 0.2) == MapPadAction::None);
+        CHECK(hold.update(Y, Y, X, true, 0.2) == MapPadAction::Collect);  // 0.6 s: once
+        CHECK(hold.update(Y, Y, X, true, 1.0) == MapPadAction::None && hold.holding() == MapPadAction::None);
+        CHECK(hold.update(0, Y, X, true, 0.1) == MapPadAction::None);
+        // A short press stays the game's
+        CHECK(hold.update(X, Y, X, true, 0.3) == MapPadAction::None);
+        CHECK(hold.update(0, Y, X, true, 0.1) == MapPadAction::None && hold.progress() == 0.0f);
+        CHECK(hold.update(X, Y, X, true, 0.3) == MapPadAction::None);
+        CHECK(hold.update(X, Y, X, true, 0.3) == MapPadAction::Teleport);
+        hold.update(0, Y, X, true, 0.1);
+        // Pressed with no marker: dropped until let go, even if a marker comes under the selector
+        CHECK(hold.update(Y, Y, X, false, 0.3) == MapPadAction::None);
+        CHECK(hold.update(Y, Y, X, true, 1.0) == MapPadAction::None && hold.holding() == MapPadAction::None);
+        hold.update(0, Y, X, true, 0.1);
+        // Both held: nothing; a button switched off (0): nothing
+        CHECK(hold.update(Y | X, Y, X, true, 1.0) == MapPadAction::None);
+        hold.update(0, Y, X, true, 0.1);
+        CHECK(hold.update(Y, 0, X, true, 1.0) == MapPadAction::None);
+        // The names in the .ini
+        CHECK(lmap::mapPadButtonFromName("y", 0) == Y && lmap::mapPadButtonFromName(" LB ", 0) == lmap::MAPPAD_LB);
+        CHECK(lmap::mapPadButtonFromName("none", Y) == 0 && lmap::mapPadButtonFromName("Start", X) == X);
+        CHECK(std::string(lmap::mapPadButtonName(X)) == "X" && std::string(lmap::mapPadButtonName(0)) == "none");
+        lmap::Config c;
+        CHECK(c.mapPadCollect == Y && c.mapPadTeleport == X);
+        // PlayStation reports: triangle as Y, square as X, L1 as LB, R3 as RS, each layout at its place
+        uint32_t b = 0;
+        uint8_t r[80] = {};
+        r[0] = 0x01; r[5] = 0x88; r[6] = 0x01;  // DualShock 4, USB: triangle (d-pad none = 8), L1
+        CHECK(lmap::psReportButtons(r, 64, false, b) && b == (Y | lmap::MAPPAD_LB));
+        std::memset(r, 0, sizeof(r));
+        r[0] = 0x11; r[7] = 0x18; r[8] = 0x80;  // DualShock 4, Bluetooth: square, R3
+        CHECK(lmap::psReportButtons(r, 78, false, b) && b == (X | lmap::MAPPAD_RS));
+        std::memset(r, 0, sizeof(r));
+        r[0] = 0x01; r[8] = 0x28; r[9] = 0x02;  // DualSense, USB: cross, R1
+        CHECK(lmap::psReportButtons(r, 64, true, b) && b == (lmap::MAPPAD_A | lmap::MAPPAD_RB));
+        std::memset(r, 0, sizeof(r));
+        r[0] = 0x31; r[9] = 0x48;  // DualSense, Bluetooth: circle
+        CHECK(lmap::psReportButtons(r, 78, true, b) && b == lmap::MAPPAD_B);
+        std::memset(r, 0, sizeof(r));
+        r[0] = 0x01; r[5] = 0x88;  // DualSense's short Bluetooth report: triangle
+        CHECK(lmap::psReportButtons(r, 10, true, b) && b == Y);
+        r[0] = 0x05;  // an output or feature report: no buttons
+        CHECK(!lmap::psReportButtons(r, 64, true, b) && !lmap::psReportButtons(r, 1, false, b));
+    }
+    std::printf("[PASS] Controller on the map: held buttons on the card's marker\n");
+    {
+        // Through stand-ins for the game: which natives are there, the buttons read, the game's controls switched off
+        struct Call { uint64_t id; std::vector<uint64_t> args; };
+        static std::vector<Call> calls;
+        static std::set<uint64_t> present;
+        static std::set<uint32_t> pressed, moved;  // IS_CONTROL_PRESSED, GET_CONTROL_UNBOUND_NORMAL
+        static uint64_t ret[2];
+        const vh::Api saved = vh::api();
+        vh::api().nativeExists = [](uint64_t id) -> BOOL { return present.count(id) ? TRUE : FALSE; };
+        vh::api().nativeInit = [](uint64_t id) { calls.push_back({id, {}}); };
+        vh::api().nativePush64 = [](uint64_t v) { calls.back().args.push_back(v); };
+        vh::api().nativeCall = []() -> uint64_t* {
+            using namespace vh::natives;
+            const Call& c = calls.back();
+            ret[0] = ret[1] = 0;
+            if (c.id == ID_IS_CONTROL_PRESSED) ret[0] = pressed.count(static_cast<uint32_t>(c.args.at(1))) ? 1 : 0;
+            if (c.id == ID_GET_CONTROL_UNBOUND_NORMAL && moved.count(static_cast<uint32_t>(c.args.at(1)))) {
+                const float one = -1.0f;  // a stick or trigger value, either way
+                std::memcpy(ret, &one, sizeof(one));
+            }
+            if (c.id == ID_PLAYER_ID) ret[0] = 3;
+            return ret;
+        };
+        using namespace vh::natives;
+        present = {ID_IS_CONTROL_PRESSED, ID_GET_CONTROL_UNBOUND_NORMAL, ID_DISABLE_CONTROL_ACTION};
+        CHECK(lmap::padMenuNativesPresent(lmap::kKnownGameBuild) && !lmap::padFiringNativesPresent());
+        CHECK(!lmap::padMenuNativesPresent(lmap::kKnownGameBuild + 1));  // another build: off, as the routes
+        present.erase(ID_DISABLE_CONTROL_ACTION);
+        CHECK(!lmap::padMenuNativesPresent(lmap::kKnownGameBuild));
+        present = {ID_PLAYER_ID, ID_DISABLE_PLAYER_FIRING};
+        CHECK(lmap::padFiringNativesPresent());
+
+        const lmap::PadControls controls;
+        pressed = {lmap::controlHash("INPUT_FRONTEND_ACCEPT")};
+        moved = {lmap::controlHash("INPUT_REVEAL_HUD"), lmap::controlHash("INPUT_SCRIPT_RS")};
+        calls.clear();
+        lmap::PadState pad = lmap::readPad(controls, false, lmap::kPadAllButtons);
+        CHECK(pad.down[lmap::kPadAccept] && pad.down[lmap::kPadR3] && !pad.down[lmap::kPadDown] && !pad.down[lmap::kPadBack]);
+        for (const auto& c : calls) CHECK(c.args.size() == 2 && c.args[0] == 0);  // pad 0, the control's hash
+        pad = lmap::readPad(controls, true, lmap::kPadAllButtons);  // in a vehicle the D-pad has other names
+        CHECK(pad.down[lmap::kPadDown] && pad.down[lmap::kPadAccept]);
+        // Menu closed: only the shortcut's two buttons are asked
+        calls.clear();
+        pad = lmap::readPad(controls, false, lmap::padComboMask(0));
+        CHECK(pad.down[lmap::kPadR3] && !pad.down[lmap::kPadAccept] && !calls.empty());
+        for (const auto& c : calls) {
+            const uint32_t h = static_cast<uint32_t>(c.args.at(1));
+            const auto in = [&](const std::vector<uint32_t>& v) { return std::find(v.begin(), v.end(), h) != v.end(); };
+            CHECK(in(controls.read[lmap::kPadR3]) || in(controls.read[lmap::kPadDown]));
+        }
+        // Open: the game's uses of the buttons off for this frame, shooting too on foot
+        calls.clear();
+        lmap::holdGameControls(controls, false, true);
+        size_t off = 0, firing = 0;
+        for (const auto& c : calls) {
+            if (c.id == ID_DISABLE_CONTROL_ACTION) {
+                CHECK(c.args.size() == 3 && c.args[0] == 0 && c.args[2] == 0);
+                CHECK(std::find(controls.blockFoot.begin(), controls.blockFoot.end(), static_cast<uint32_t>(c.args[1])) !=
+                      controls.blockFoot.end());
+                ++off;
+            } else if (c.id == ID_DISABLE_PLAYER_FIRING) {
+                CHECK(c.args.size() == 2 && c.args[0] == 3 && c.args[1] == 1);  // the player PLAYER_ID gave
+                ++firing;
+            }
+        }
+        CHECK(off == controls.blockFoot.size() && firing == 1);
+        CHECK(std::find(controls.blockFoot.begin(), controls.blockFoot.end(), lmap::controlHash("INPUT_ATTACK")) !=
+              controls.blockFoot.end());
+        calls.clear();
+        lmap::holdGameControls(controls, true, true);  // in a vehicle: the vehicle's list, no shooting held
+        CHECK(calls.size() == controls.blockCar.size());
+        for (const auto& c : calls) CHECK(c.id == ID_DISABLE_CONTROL_ACTION);
+        calls.clear();
+        lmap::holdGameControls(controls, false, false);  // the shooting natives not there
+        CHECK(calls.size() == controls.blockFoot.size());
+        vh::api() = saved;
+    }
+    std::printf("[PASS] Controller menu natives: presence checked, buttons read, game controls held while open\n");
 
     // Teleport: when to look for the ground, when to give up
     {
@@ -1046,6 +1335,19 @@ int main(int argc, char** argv) {
         rb.routeKeyRequested = true;  // through ViceHook, map closed: ignored (under VISE it comes late, after the map)
         ri.updateFrame(st, rb, pt, nullptr, 96.0f, 0.016);
         CHECK(!rb.takeRoute(req) && !st.routeMarker.valid());
+        {
+            // The markers' key, the same: a press made on the map comes again through ViceHook once it has closed
+            const bool shown = st.cfg.overlayEnabled;
+            rb.toggleOverlayRequested = true;
+            ri.updateFrame(st, rb, pt, nullptr, 96.0f, 0.016);
+            CHECK(st.cfg.overlayEnabled == shown && !rb.toggleOverlayRequested);
+            st.nativeMap.active = true;  // on the map it is taken
+            rb.toggleOverlayRequested = true;
+            ri.updateFrame(st, rb, pt, nullptr, 96.0f, 0.016);
+            CHECK(st.cfg.overlayEnabled != shown);
+            st.cfg.overlayEnabled = shown;
+            st.nativeMap.active = false;
+        }
         ri.performRoute(st, rb, pt);  // the key read by the overlay while playing
         CHECK(rb.takeRoute(req) && !req.clear && st.routeMarker.valid());
         const lmap::MarkerRef routed = st.routeMarker;
@@ -1183,6 +1485,316 @@ int main(int argc, char** argv) {
         CHECK(tr2.load(tmpIni) && tr2.tourLength == 7);
     }
     std::printf("[PASS] Tours: nearest stops in a sensible order, on when reached and left or found, ended by the player\n");
+    {
+        // The controller menu's lines, through InputController: route, tour, category, found
+        const bool savedMap = st.nativeMap.active, savedMenu = st.menuOpen;
+        const auto savedProgress = st.data.progressPath;  // "found" writes it: not in the assets
+        st.data.progressPath = std::filesystem::temp_directory_path() / "leonidanativemap_test_progress.json";
+        st.nativeMap.active = false;
+        st.menuOpen = false;
+        lmap::SharedBridge pb;
+        lmap::InputController pi;
+        auto& ds = st.data.datasetFor(st.cfg.source == lmap::MapSource::Gamersky ? lmap::MapSource::Gamersky
+                                                                                   : lmap::MapSource::MapGenie);
+        const lmap::Marker* any = nullptr;
+        for (const auto& m : ds.markers) if (m.catIndex >= 0 && !m.collectedCached && ds.categories[m.catIndex].enabled) { any = &m; break; }
+        CHECK(any != nullptr);
+        lmap::PlayerTelemetry pt{};
+        pt.valid = true;
+        pt.wx = any->wx + st.cfg.offsetWx + 3000.0;  // away from it: the nearest of a category is not of the filters
+        pt.wy = any->wy + st.cfg.offsetWy;
+        lmap::RouteRequest req;
+        st.padCat = -1;
+        st.routeMarker = {};
+        st.tourStops.clear();
+        st.toastTimer = 0.0;
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::Route);  // the game's functions not there: a message only
+        CHECK(!pb.takeRoute(req) && !st.routeMarker.valid() && st.toastTimer > 0.0);
+        pb.routesAvailable = true;
+        // The filters first, then each category shown with something left; back to the filters before the first
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::CategoryNext);
+        const lmap::Category* cat = st.padCategory();
+        CHECK(cat && cat->enabled && cat->collectedCount < cat->totalCount);
+        const int firstCat = st.padCat;
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::CategoryNext);
+        CHECK(st.padCategory() && st.padCat != firstCat);
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::CategoryPrev);
+        CHECK(st.padCat == firstCat);
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::CategoryPrev);
+        CHECK(st.padCat == -1 && !st.padCategory());
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::CategoryPrev);  // round to the last
+        CHECK(st.padCategory() != nullptr);
+        st.padCat = -1;
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::CategoryNext);
+        CHECK(st.padCat == firstCat);
+        // Route: the nearest of that category
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::Route);
+        CHECK(pb.takeRoute(req) && !req.clear && st.routeMarker.valid() && st.routeMarker.source == st.padCatSource &&
+              ds.markers[st.routeMarker.index].catIndex == firstCat && !st.tourActive());
+        const lmap::MarkerRef nearestOfCat = st.data.nearestUncollectedRef(st.cfg.source, pt.wx - st.cfg.offsetWx,
+                                                                         pt.wy - st.cfg.offsetWy, st.padCatSource, firstCat);
+        CHECK(st.routeMarker == nearestOfCat);
+        // The same line again, the game showing the route: taken off
+        pt.waypointActive = true;
+        pt.waypointWx = st.routeWx;
+        pt.waypointWy = st.routeWy;
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::Route);
+        CHECK(pb.takeRoute(req) && req.clear && !st.routeMarker.valid());
+        pt.waypointActive = false;
+        // A tour of the category
+        st.cfg.tourLength = 5;
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::Tour);
+        CHECK(st.tourActive() && pb.takeRoute(req) && !req.clear);
+        for (const auto& stop : st.tourStops) CHECK(stop.source == st.padCatSource && ds.markers[stop.index].catIndex == firstCat);
+        // Found: the route's marker, ticked (never unticked)
+        const lmap::MarkerRef stop = st.routeMarker;
+        CHECK(stop.valid() && !ds.markers[stop.index].collectedCached);
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::Collect);
+        CHECK(ds.markers[stop.index].collectedCached);
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::Collect);
+        CHECK(ds.markers[stop.index].collectedCached);
+        st.data.toggleCollected(stop);  // as it was
+        CHECK(!ds.markers[stop.index].collectedCached);
+        st.tourStops.clear();
+        st.routeMarker = {};
+        // Without a route: the nearest within 60 m, or a message
+        st.toastTimer = 0.0;
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::Collect);  // 3 km away
+        CHECK(st.toastTimer > 0.0);
+        st.padCat = -1;
+        pt.wx = any->wx + st.cfg.offsetWx + 10.0;
+        pt.wy = any->wy + st.cfg.offsetWy;
+        const lmap::MarkerRef close = st.data.nearestUncollectedRef(st.cfg.source, pt.wx - st.cfg.offsetWx, pt.wy - st.cfg.offsetWy,
+                                                                  st.cfg.source, -1);
+        CHECK(close.valid());
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::Collect);
+        CHECK(st.data.getMarker(close)->collectedCached);
+        st.data.toggleCollected(close);
+        // The tour's length: 5 to 20 by 5, round both ways
+        const auto savedIni = st.iniPath;
+        st.iniPath = std::filesystem::temp_directory_path() / "leonidanativemap_pad_test.ini";
+        st.cfg.tourLength = 10;
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::TourLonger);
+        CHECK(st.cfg.tourLength == 15);
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::TourLonger);
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::TourLonger);
+        CHECK(st.cfg.tourLength == 5);
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::TourShorter);
+        CHECK(st.cfg.tourLength == 20);
+        st.cfg.tourLength = 10;
+        // The search circle from the controller, and its exact spot when the route goes to one
+        st.cfg.searchCircleM = st.data.searchCircleM = 0;
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::CircleSmaller);  // round to the largest
+        CHECK(st.cfg.searchCircleM == 150 && st.data.searchCircleM == 150);
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::CircleLarger);
+        CHECK(st.cfg.searchCircleM == 0 && st.data.searchCircleM == 0);
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::CircleLarger);
+        CHECK(st.cfg.searchCircleM == 25);
+        CHECK(st.padHiddenRows(false) == lmap::padRowBit(lmap::PadRow::Reveal));  // no route: hidden
+        st.padCat = -1;
+        pt.waypointActive = false;
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::Route);
+        CHECK(pb.takeRoute(req) && st.routeMarker.valid() && st.data.vague(*st.data.getMarker(st.routeMarker)));
+        CHECK(st.padHiddenRows(true) == 0u);  // a route to a circle: "exact spot" shown
+        const lmap::MarkerRef circled = st.routeMarker;
+        const double circleWx = req.wx;
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::Reveal);
+        CHECK(!pb.takeRoute(req));  // the game shows no route here: nothing to move
+        CHECK(!st.data.vague(*st.data.getMarker(circled)));
+        st.data.datasetFor(circled.source).markers[circled.index].revealed = false;
+        pt.waypointActive = true;
+        pt.waypointWx = st.routeWx;
+        pt.waypointWy = st.routeWy;
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::Reveal);
+        const lmap::Marker* cm = st.data.getMarker(circled);
+        CHECK(pb.takeRoute(req) && std::fabs(req.wx - (cm->wx + st.cfg.offsetWx)) < 1e-3 && req.wx != circleWx);
+        CHECK(st.padHiddenRows(true) == lmap::padRowBit(lmap::PadRow::Reveal));  // the exact spot now: hidden again
+        st.data.datasetFor(circled.source).markers[circled.index].revealed = false;
+        st.routeMarker = {};
+        pt.waypointActive = false;
+        st.cfg.searchCircleM = st.data.searchCircleM = 0;
+        // Teleport: to the nearest one left (a search circle's centre while in one), the game's build known
+        {
+            lmap::TeleportRequest tp;
+            while (pb.takeTeleport(tp)) {}
+            st.unsupportedGame = false;
+            pt.waypointActive = false;
+            pi.onPadCommand(st, pb, pt, lmap::PadCommand::Teleport);
+            const lmap::MarkerRef nearTp = st.data.nearestUncollectedRef(st.cfg.source, pt.wx - st.cfg.offsetWx,
+                                                                        pt.wy - st.cfg.offsetWy, st.cfg.source, -1);
+            double ex = 0.0, ey = 0.0;
+            st.markerWorldPos(*st.data.getMarker(nearTp), ex, ey);
+            CHECK(pb.takeTeleport(tp) && std::fabs(tp.wx - ex) < 1e-3 && std::fabs(tp.wy - ey) < 1e-3);
+            st.unsupportedGame = true;  // another build: a message only
+            pi.onPadCommand(st, pb, pt, lmap::PadCommand::Teleport);
+            CHECK(!pb.takeTeleport(tp));
+            st.unsupportedGame = false;
+        }
+        // The display section changes the mod's settings
+        const bool icons0 = st.cfg.overlayEnabled, hide0 = st.cfg.hideCollected;
+        const auto mini0 = st.cfg.minimapMode;
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::ToggleMapIcons);
+        CHECK(st.cfg.overlayEnabled != icons0);
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::ToggleMapIcons);
+        CHECK(st.cfg.overlayEnabled == icons0);
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::ToggleCollected);
+        CHECK(st.cfg.hideCollected != hide0);
+        st.cfg.hideCollected = hide0;
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::MinimapNext);
+        CHECK(st.cfg.minimapMode != mini0);
+        pi.onPadCommand(st, pb, pt, lmap::PadCommand::MinimapPrev);
+        CHECK(st.cfg.minimapMode == mini0);
+        std::filesystem::remove(st.iniPath);
+        st.iniPath = savedIni;
+        // Through the bridge, as the script thread sends it: the shortcut out, the state and commands in
+        st.cfg.padMenu = true;
+        st.cfg.padMenuCombo = 2;
+        pb.padMenuAvailable = true;
+        pb.padMenuOpen = true;
+        pb.padMenuRow = 3;
+        pb.pushPadCommand(static_cast<int>(lmap::PadCommand::CategoryNext));
+        pi.updateFrame(st, pb, pt, nullptr, 96.0f, 0.016);
+        CHECK(pb.padMenuCombo == 2 && st.padMenuOpen && st.padMenuRow == 3 && st.padMenuAvailable && st.padCat >= 0);
+        st.cfg.padMenu = false;
+        pb.padMenuRow = 99;
+        pi.updateFrame(st, pb, pt, nullptr, 96.0f, 0.016);
+        CHECK(pb.padMenuCombo == -1 && st.padMenuRow == lmap::kPadRows - 1);
+        // Not with the mod's menu open: what was queued is dropped
+        st.menuOpen = true;
+        const int catBefore = st.padCat;
+        pb.pushPadCommand(static_cast<int>(lmap::PadCommand::CategoryNext));
+        pi.updateFrame(st, pb, pt, nullptr, 96.0f, 0.016);
+        CHECK(st.padCat == catBefore);
+        st.menuOpen = false;
+        st.padMenuOpen = false;
+        st.padCat = -1;
+        st.cfg.padMenu = true;
+        st.cfg.padMenuCombo = 0;
+        st.nativeMap.active = savedMap;
+        st.menuOpen = savedMenu;
+        st.data.progressPath = savedProgress;
+        // pad_menu and pad_menu_combo are kept
+        lmap::Config pc;
+        CHECK(pc.padMenu && pc.padMenuCombo == 0);
+        pc.padMenu = false;
+        pc.padMenuCombo = static_cast<int>(lmap::PadCombo::L3R3);
+        CHECK(pc.save(tmpIni));
+        lmap::Config pr;
+        CHECK(pr.load(tmpIni) && !pr.padMenu && pr.padMenuCombo == static_cast<int>(lmap::PadCombo::L3R3));
+        { std::ofstream f(tmpIni); f << "pad_menu_combo=nowhere\n"; }
+        lmap::Config pw;
+        CHECK(pw.load(tmpIni) && pw.padMenu && pw.padMenuCombo == 0);
+    }
+    std::printf("[PASS] Controller menu lines: route and tour of a category, categories in turn, found, the .ini\n");
+    {
+        // Anti-spoiler search circle: the spot is in the circle, never in its middle, the same circle every time
+        int turns[4] = {0, 0, 0, 0};
+        for (int i = 0; i < 400; ++i) {
+            const double x = -3000.0 + i * 37.3, y = 1200.0 - i * 21.9;
+            double cx = 0.0, cy = 0.0, cx2 = 0.0, cy2 = 0.0;
+            lmap::searchCircleCenter(x, y, 100.0, cx, cy);
+            lmap::searchCircleCenter(x, y, 100.0, cx2, cy2);
+            const double off = std::hypot(cx - x, cy - y);
+            CHECK(cx == cx2 && cy == cy2 && off >= 19.9 && off <= 80.1);
+            ++turns[(cx > x ? 1 : 0) + (cy > y ? 2 : 0)];
+        }
+        for (int q : turns) CHECK(q > 40);  // every side, not one direction a player could learn
+        double ex = 0.0, ey = 0.0;
+        lmap::searchCircleCenter(10.0, 20.0, 0.0, ex, ey);
+        CHECK(ex == 10.0 && ey == 20.0);
+
+        auto& ds = st.data.datasetFor(st.cfg.source == lmap::MapSource::Gamersky ? lmap::MapSource::Gamersky
+                                                                                   : lmap::MapSource::MapGenie);
+        int idx = -1;
+        for (int i = 0; i < static_cast<int>(ds.markers.size()) && idx < 0; ++i) {
+            const auto& m = ds.markers[i];
+            if (m.catIndex >= 0 && !m.collectedCached && ds.categories[m.catIndex].enabled) idx = i;
+        }
+        CHECK(idx >= 0);
+        auto& m = ds.markers[idx];
+        const lmap::MarkerRef ref{ds.source, idx};
+        double wx = 0.0, wy = 0.0;
+        st.markerWorldPos(m, wx, wy);
+        CHECK(!st.data.vague(m) && wx == m.wx + st.cfg.offsetWx && wy == m.wy + st.cfg.offsetWy);  // off: the exact spot
+        st.cfg.searchCircleM = st.data.searchCircleM = 50;
+        st.markerWorldPos(m, wx, wy);
+        const double off = std::hypot(wx - st.cfg.offsetWx - m.wx, wy - st.cfg.offsetWy - m.wy);
+        CHECK(st.data.vague(m) && off >= 9.9 && off <= 40.1);
+        // The minimap and the game's blips get the circle's centre, marked as such
+        std::vector<lmap::MapDataStore::NearbyMarker> nearby;
+        st.data.nearestUncollected(st.cfg.source, m.wx, m.wy, 300.0, 400, nearby);
+        bool seen = false;
+        for (const auto& n : nearby) {
+            if (n.progressKey != m.progressKey) continue;
+            seen = true;
+            CHECK(n.vague && std::fabs(n.wx + st.cfg.offsetWx - wx) < 1e-6 && std::fabs(n.wy + st.cfg.offsetWy - wy) < 1e-6);
+        }
+        CHECK(seen);
+        // A route goes to the circle's centre; reached anywhere in the circle on a tour
+        const bool savedMap = st.nativeMap.active, savedMenu = st.menuOpen;
+        st.nativeMap.active = false;
+        st.menuOpen = true;
+        st.pinnedMarker = ref;
+        lmap::SharedBridge cb;
+        cb.routesAvailable = true;
+        lmap::InputController ci;
+        lmap::PlayerTelemetry pt{};
+        pt.valid = true;
+        pt.wx = wx + 300.0;
+        pt.wy = wy;
+        ci.performRoute(st, cb, pt);
+        lmap::RouteRequest req;
+        CHECK(cb.takeRoute(req) && !req.clear && std::fabs(req.wx - wx) < 1e-3 && std::fabs(req.wy - wy) < 1e-3);
+        // Found: the exact spot again
+        m.collectedCached = true;
+        double fx = 0.0, fy = 0.0;
+        st.markerWorldPos(m, fx, fy);
+        CHECK(!st.data.vague(m) && fx == m.wx + st.cfg.offsetWx);
+        m.collectedCached = false;
+        // The card's button: this marker's exact spot from now on, the route moved to it
+        CHECK(st.data.reveal(ref) && !st.data.vague(m) && !st.data.reveal(ref));
+        m.revealed = false;
+        // A tour stop in a circle: reached 45 m from the centre (in the 50 m circle), left past its edge
+        st.pinnedMarker = {};
+        st.menuOpen = false;
+        st.cfg.tourLength = 5;
+        pt.wx = wx;
+        pt.wy = wy;
+        pt.waypointActive = false;
+        ci.performRoute(st, cb, pt, true);
+        CHECK(st.tourActive() && cb.takeRoute(req));
+        const double cx = st.routeWx, cy = st.routeWy;
+        const auto& stop = ds.markers[st.tourStops[0].index];
+        CHECK(st.data.vague(stop));
+        pt.waypointActive = true;
+        pt.waypointWx = cx;
+        pt.waypointWy = cy;
+        pt.wx = cx + 45.0;
+        pt.wy = cy;
+        ci.updateFrame(st, cb, pt, nullptr, 96.0f, 2.5);
+        CHECK(st.tourIndex == 0 && st.tourReached);
+        pt.wx = cx + 95.0;  // past 90 m but inside 50 + 50: not left yet
+        ci.updateFrame(st, cb, pt, nullptr, 96.0f, 2.5);
+        CHECK(st.tourIndex == 0);
+        pt.wx = cx + 110.0;
+        ci.updateFrame(st, cb, pt, nullptr, 96.0f, 2.5);
+        CHECK(st.tourIndex == 1);
+        pt.waypointWx = cx + 2000.0;  // the player's own destination ends it
+        ci.updateFrame(st, cb, pt, nullptr, 96.0f, 2.5);
+        CHECK(!st.tourActive());
+        st.cfg.tourLength = 10;
+        st.cfg.searchCircleM = st.data.searchCircleM = 0;
+        st.nativeMap.active = savedMap;
+        st.menuOpen = savedMenu;
+        // search_circle is kept
+        lmap::Config sc;
+        CHECK(sc.searchCircleM == 0);
+        sc.searchCircleM = 100;
+        CHECK(sc.save(tmpIni));
+        lmap::Config sr;
+        CHECK(sr.load(tmpIni) && sr.searchCircleM == 100);
+    }
+    std::printf("[PASS] Search circle: the spot in it but never in its middle, routes and tours to it, revealed on request\n");
     {
         // The pins fade while the pointer rests off them (the game's card is read there), back when it moves
         auto restOwned = std::make_unique<lmap::OverlayAppState>();  // too large for the stack
@@ -1546,7 +2158,23 @@ int main(int argc, char** argv) {
         for (const auto& marker : st.data.mapgenie.markers) CHECK(marker.wtitleLocal.empty() && marker.wdescLocal.empty());
         CHECK(st.data.applyMarkerLanguage(dataDir, "fr"));
         CHECK(otis->displayTitle() == L"Otis Adams – Bleu sarcelle");
-        CHECK(!st.data.applyMarkerLanguage(dataDir, "es"));
+        CHECK(!st.data.applyMarkerLanguage(dataDir, "ja"));  // no file: English
+        CHECK(otis->displayTitle() == L"Otis Adams - Teal");
+        // Spanish, Brazilian Portuguese, Italian, Polish (1.36): the card's colour, a description, the categories
+        for (const auto& [code, teal, location] : std::vector<std::tuple<const char*, const wchar_t*, const wchar_t*>>{
+                 {"es", L"Otis Adams – Verde azulado", L"Ubicación: "},
+                 {"pt-BR", L"Otis Adams – Azul-petróleo", L"Local: "},
+                 {"it", L"Otis Adams – Verde acqua", L"Posizione: "},
+                 {"pl", L"Otis Adams – Morska", L"Lokalizacja: "}}) {
+            CHECK(st.data.applyMarkerLanguage(dataDir, code));
+            CHECK(otis->displayTitle() == teal);
+            CHECK(otis->displayDescription().rfind(location, 0) == 0);
+            CHECK(otis->displayDescription().find(L"black chair") == std::wstring::npos);
+            int named = 0;
+            for (const auto& c : st.data.mapgenie.categories) named += c.wnameLocal.empty() ? 0 : 1;
+            CHECK(named >= 100);
+        }
+        CHECK(!st.data.applyMarkerLanguage(dataDir, "en"));
         CHECK(otis->displayTitle() == L"Otis Adams - Teal");
         // Russian: every group named, the titles and descriptions stay English
         CHECK(st.data.applyMarkerLanguage(dataDir, "ru"));
@@ -2303,6 +2931,71 @@ int main(int argc, char** argv) {
             fs::remove(file);
         }
 
+        // Going back to a copy: it replaces everything, and the progress it replaces can be taken back
+        {
+            const auto backups = dir / "backups";
+            const auto keys = [](int n) { std::unordered_set<std::string> k; for (int i = 0; i < n; ++i) k.insert("mg:" + std::to_string(i)); return k; };
+            const auto named = [&](const char* stamp) {
+                for (auto& c : lmap::ProgressStore::copies(file)) if (c.stamp == stamp) return c;
+                return lmap::ProgressCopy{};
+            };
+            const auto stamps = [&] {
+                std::string all;
+                for (const auto& c : lmap::ProgressStore::copies(file)) all += c.stamp + (c.readable ? " " : "! ");
+                return all;
+            };
+            CHECK(lmap::ProgressStore::copies(file).empty());  // no folder
+            CHECK(lmap::ProgressStore::now().size() == 15 && lmap::ProgressStore::now()[8] == '-');
+            lmap::ProgressStore mine;
+            for (const auto& [day, n] : {std::pair{"20261220", 3}, std::pair{"20261221", 5}, std::pair{"20261222", 7}}) {
+                mine.collected = keys(n);
+                CHECK(mine.save(file) && lmap::ProgressStore::keepDatedCopy(file, day));
+            }
+            put(backups / "progress-20261219.json", "{\"collected\":[]}");
+            put(backups / "progress-20261218.json", good.substr(0, 1000));
+            put(backups / "mine.json", good);
+            put(backups / "before-restore-20261223.json", good);
+            put(backups / std::filesystem::path(L"\u6536\u96c6 \u0416.json"), good);  // a name no code page has whole
+            CHECK(stamps() == "20261222 20261221 20261220 20261219! 20261218! ");
+            mine.collected = keys(9);
+            CHECK(mine.save(file));
+            CHECK(!mine.restore(file, named("20261219"), "20261223-100000") && !mine.restore(file, named("20261218"), "20261223-100000"));
+            CHECK(mine.collected == keys(9) && full.load(file, 0) == Load::Read && full.collected == keys(9));
+
+            CHECK(mine.restore(file, named("20261220"), "20261223-100001") && mine.collected == keys(3));
+            CHECK(full.load(file, 0) == Load::Read && full.collected == keys(3) && named("20261223-100001").collected == keys(9));
+            CHECK(named("20261223-100001").beforeRestore() && !named("20261220").beforeRestore());
+            // Copies tried in turn: they are there already, only the state of the start was put aside
+            for (int i = 0; i < 6; ++i) CHECK(mine.restore(file, named(i % 2 ? "20261220" : "20261221"), "20261223-10001" + std::to_string(i)));
+            CHECK(stamps() == "20261223-100001 20261222 20261221 20261220 20261219! 20261218! ");
+            CHECK(mine.restore(file, named("20261223-100001"), "20261223-100020") && mine.collected == keys(9));
+            // New states: the last three are kept, the days' copies and the player's files stay
+            for (int i = 0; i < 4; ++i) {
+                mine.collected = keys(20 + i);
+                CHECK(mine.restore(file, named("20261222"), "20261224-10000" + std::to_string(i)));
+            }
+            CHECK(stamps() == "20261224-100003 20261224-100002 20261224-100001 20261222 20261221 20261220 20261219! 20261218! ");
+            CHECK(fs::exists(backups / "mine.json") && fs::exists(backups / "before-restore-20261223.json"));
+            CHECK(lmap::ProgressStore::keepDatedCopy(file, "20261225") && stamps().find("20261224-100003") == 9);
+
+            // Not written: nothing changes, and no copy is left for nothing
+            mine.collected = keys(30);
+            CHECK(mine.save(file));
+            const std::string all = stamps();
+            SetFileAttributesW(file.c_str(), FILE_ATTRIBUTE_READONLY);
+            CHECK(!mine.restore(file, named("20261220"), "20261226-100000") && mine.collected == keys(30) && stamps() == all);
+            SetFileAttributesW(file.c_str(), FILE_ATTRIBUTE_NORMAL);
+            CHECK(full.load(file, 0) == Load::Read && full.collected == keys(30));
+            // A progress never read (held by another program) is not replaced
+            HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            CHECK(full.load(file, 0) == Load::Locked);
+            CloseHandle(h);
+            CHECK(!full.restore(file, named("20261220"), "20261226-100001") && get(file).find("mg:29") != std::string::npos);
+            fs::remove_all(backups);
+            fs::remove(file);
+            fs::remove(bak);
+        }
+
         // Settings held at the start: neither read nor replaced with the defaults
         {
             const auto ini = dir / "test.ini";
@@ -2437,6 +3130,31 @@ int main(int argc, char** argv) {
     ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f);
     CHECK(!st.visiblePins.empty());
     std::printf("[PASS] Native map projection rendered %zu visible markers in viewport\n", st.visiblePins.size());
+    {
+        // The controller menu drawn while playing, each theme, each language (LEONIDA_SHOTS to look at them)
+        const bool savedMap = st.nativeMap.active;
+        const int savedStyle = st.cfg.iconStyle;
+        const lmap::Translations savedTexts = st.texts;
+        st.nativeMap.active = false;
+        st.padMenuOpen = true;
+        for (int style = 0; style < lmap::Config::kIconStyles; ++style) {
+            st.cfg.iconStyle = style;
+            for (const std::string lang : {"fr", "en", "de", "ru", "zh", "es", "pt-BR", "it", "pl"}) {
+                st.texts.load(assetsDir / "data" / "lang", lang);
+                st.padMenuRow = style % lmap::kPadRows;
+                st.padCat = style % 2 ? -1 : 0;
+                st.padCatSource = st.cfg.source == lmap::MapSource::Gamersky ? lmap::MapSource::Gamersky : lmap::MapSource::MapGenie;
+                ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f);
+                saveShot(d2dCtx.Get(), rt.Get(), "manette-" + std::to_string(style) + "-" + lang);
+            }
+        }
+        st.texts = savedTexts;
+        st.padMenuOpen = false;
+        st.padCat = -1;
+        st.cfg.iconStyle = savedStyle;
+        st.nativeMap.active = savedMap;
+    }
+    std::printf("[PASS] Controller menu drawn in every theme and language\n");
 
     // Pin sprites (point 2 of issue #3): tier maths, baked alphas, and a
     // pixel comparison of the sprite against the direct drawing.
@@ -2776,7 +3494,7 @@ int main(int argc, char** argv) {
     st.pinnedMarker = {lmap::MapSource::Gamersky, 0};
     st.settingsOpen = {false, false, false, false, true};  // the delay is in the last section
     bool foundSyncMinus = false, foundSyncPlus = false, foundLangBtn = false;
-    for (const char* lang : {"zh", "en", "fr", "ru", "es"}) {  // es: no file, English shown
+    for (const char* lang : {"zh", "en", "fr", "ru", "es", "pl", "ja"}) {  // ja: no file, English shown
         st.cfg.uiLanguage = lang;
         st.texts.load(assetsDir / "data" / "lang", lang);
         for (int t = 0; t < 3; ++t) {
@@ -3080,7 +3798,7 @@ int main(int argc, char** argv) {
         st.setupMarkers = lmap::kMarkersCreate;
         st.setupFilterName = L"Mon filtre";
         st.toastTimer = 0.0;
-        for (const char* lang : {"en", "fr", "ru", "zh"}) {
+        for (const char* lang : {"en", "fr", "ru", "zh", "de", "es", "pt-BR", "it", "pl"}) {
             st.setLanguage(lang);
             for (int i = 0; i < static_cast<int>(Step::Count); ++i) {
                 st.setupStep = i;
@@ -3189,6 +3907,199 @@ int main(int argc, char** argv) {
             st.cfg.source = lmap::MapSource::Gamersky;
             CHECK(!st.startProgressFocus(line("progress.hoops")) && lmap::shownInAll(st) == mine);
             st.cfg.source = lmap::MapSource::MapGenie;
+
+            // By district: every counted marker has one, and only one
+            {
+                const auto before = st.data.progress.collected;
+                const auto progressBefore = st.gameProgress;
+                st.gameProgress = lmap::GameProgress{};  // the game says nothing: only the ticks count
+                CHECK(st.data.districts.size() == 29 && st.districtsAvailable());
+                size_t inAll = 0;
+                for (size_t d = 0; d < st.data.districts.size(); ++d) {
+                    CHECK(!st.data.districts[d].markers.empty());
+                    inAll += st.data.districts[d].markers.size();
+                    for (int i : st.data.districts[d].markers) CHECK(st.data.mapgenie.markers[i].district == static_cast<int>(d));
+                }
+                size_t marked = 0, counted = 0;
+                std::vector<int> ids;
+                for (const auto& l : lines) ids.insert(ids.end(), l.categories.begin(), l.categories.end());
+                for (const auto& m : st.data.mapgenie.markers) {
+                    marked += m.district >= 0 ? 1 : 0;
+                    counted += std::find(ids.begin(), ids.end(), m.catId) != ids.end() ? 1 : 0;
+                }
+                CHECK(inAll == marked && marked == counted && counted > 1700);
+                auto districtOf = [&](const char* name) {
+                    for (size_t d = 0; d < st.data.districts.size(); ++d) if (st.data.districts[d].name == name) return static_cast<int>(d);
+                    return -1;
+                };
+                const int beach = districtOf("Vice Beach"), keys = districtOf("Key Lento");
+                CHECK(beach >= 0 && keys >= 0);
+
+                // The view and its lines, by real clicks
+                CHECK(click(lmap::BTN_PROGRESS_DISTRICTS) && st.progressByDistrict);
+                draw();
+                CHECK(st.menuRows.size() == 29);
+                auto clickDistrict = [&](int d) {
+                    for (size_t i = 0; i < st.menuRows.size(); ++i) {
+                        if (st.menuRows[i].kind != lmap::MenuListRow::Kind::District || st.menuRows[i].progressIdx != d) continue;
+                        st.listScroll = std::clamp(static_cast<float>(i) * 31.0f - 60.0f, 0.0f, st.listMaxScroll);
+                        draw();
+                        const float y = st.listRect.top + static_cast<float>(i) * 31.0f - st.listScroll + 12.0f;
+                        input.onLButtonDown(st, bridge, tel, st.listRect.left + 60.0f, y);
+                        input.onLButtonUp(st);
+                        draw();
+                        return true;
+                    }
+                    return false;
+                };
+                CHECK(clickDistrict(beach) && st.data.districtFilter == beach && st.hidingCollected());
+                st.saveFilters();
+                CHECK(fileText() == written);
+                // What is shown, near and routed to stays in the district, also with a category chosen
+                std::vector<lmap::MarkerRef> refs;
+                st.data.uncollectedRefs(st.cfg.source, st.cfg.source, -1, refs);
+                CHECK(static_cast<int>(refs.size()) == st.districtCounts()[beach].left && !refs.empty());
+                for (const auto& r : refs) CHECK(st.data.getMarker(r)->district == beach);
+                const auto& away = st.data.districts[keys];
+                const auto closest = st.data.nearestUncollectedRef(st.cfg.source, away.wx, away.wy, st.cfg.source, -1);
+                CHECK(closest.valid() && st.data.getMarker(closest)->district == beach);
+                const int cat = st.data.getMarker(closest)->catIndex;
+                st.data.uncollectedRefs(st.cfg.source, lmap::MapSource::MapGenie, cat, refs);
+                CHECK(!refs.empty());
+                for (const auto& r : refs) CHECK(st.data.getMarker(r)->district == beach && st.data.getMarker(r)->catIndex == cat);
+                int catFound = 0, catTotal = 0;
+                st.data.categoryCounts(lmap::MapSource::MapGenie, cat, catFound, catTotal);
+                CHECK(catTotal - catFound == static_cast<int>(refs.size()));
+                std::vector<lmap::MapDataStore::NearbyMarker> around;
+                st.data.nearestUncollected(st.cfg.source, away.wx, away.wy, 1000.0, 50, around);
+                CHECK(around.empty());
+
+                // Another district, then a second click: the player's own filters
+                CHECK(clickDistrict(keys) && st.data.districtFilter == keys);
+                CHECK(clickDistrict(keys) && !st.focusActive() && lmap::shownInAll(st) == mine);
+                // The other ways out
+                CHECK(clickDistrict(beach) && click(lmap::BTN_PROGRESS_GOALS) && !st.focusActive() && lmap::shownInAll(st) == mine);
+                CHECK(clickLine("progress.hoops") && click(lmap::BTN_PROGRESS_DISTRICTS) && !st.focusActive() && lmap::shownInAll(st) == mine);
+                CHECK(clickDistrict(beach) && click(lmap::BTN_TAB_FILTERS) && !st.focusActive() && lmap::shownInAll(st) == mine);
+                CHECK(click(lmap::BTN_TAB_PROGRESS) && clickDistrict(beach));
+                lmap::startSetup(st, false);
+                CHECK(!st.focusActive() && lmap::shownInAll(st) == mine);
+                lmap::finishSetup(st);
+                st.cfg.source = lmap::MapSource::Gamersky;
+                CHECK(!st.startDistrictFocus(beach) && !st.districtsAvailable());
+                draw();  // the view says it needs MapGenie
+                st.cfg.source = lmap::MapSource::MapGenie;
+
+                // Counts: 99 % with one left, never 100; then finished, last in the list, and nothing to choose
+                for (int i : st.data.districts[beach].markers) st.data.mapgenie.markers[i].collectedCached = true;
+                auto& lastOne = st.data.mapgenie.markers[st.data.districts[beach].markers.front()];
+                lastOne.collectedCached = false;
+                auto counts = st.districtCounts();
+                CHECK(counts[beach].left == 1 && counts[beach].percent() == 99 && st.districtOrder(counts).front() == beach);
+                // Its line finished for the game: nothing to do any more
+                for (size_t l = 0; l < lines.size(); ++l) {
+                    if (std::find(lines[l].categories.begin(), lines[l].categories.end(), lastOne.catId) != lines[l].categories.end()) {
+                        st.gameProgress.share[l] = 100.0f;
+                    }
+                }
+                counts = st.districtCounts();
+                CHECK(counts[beach].left == 0 && counts[beach].percent() == 100 && st.districtOrder(counts).back() == beach);
+                CHECK(!st.startDistrictFocus(beach) && lmap::shownInAll(st) == mine);
+                for (int i : st.data.districts[beach].markers) {
+                    auto& m = st.data.mapgenie.markers[i];
+                    m.collectedCached = before.count(m.progressKey) > 0;
+                }
+                st.gameProgress = lmap::GameProgress{};
+
+                // The controller: round all the districts with something left, back to the player's filters
+                size_t open = 0;
+                for (const auto& c : st.districtCounts()) open += c.left > 0 ? 1 : 0;
+                for (size_t i = 0; i < open; ++i) {
+                    input.onPadCommand(st, bridge, tel, lmap::PadCommand::DistrictNext);
+                    CHECK(st.data.districtFilter >= 0);
+                }
+                input.onPadCommand(st, bridge, tel, lmap::PadCommand::DistrictNext);
+                CHECK(!st.focusActive() && lmap::shownInAll(st) == mine);
+                st.activeTab = lmap::MenuTab::Filters;
+                input.onPadCommand(st, bridge, tel, lmap::PadCommand::DistrictPrev);
+                CHECK(st.data.districtFilter >= 0 && st.activeTab == lmap::MenuTab::Progress && st.progressByDistrict);
+                input.onPadCommand(st, bridge, tel, lmap::PadCommand::DistrictNext);
+                CHECK(!st.focusActive() && lmap::shownInAll(st) == mine);
+
+                // Pictures of the view, a district chosen, in a few languages
+                for (const char* lang : {"fr", "de", "ru"}) {
+                    st.setLanguage(lang);
+                    st.toastTimer = 0.0;
+                    st.listScroll = 0.0f;
+                    CHECK(st.startDistrictFocus(beach));
+                    draw();
+                    saveShot(d2dCtx.Get(), rt.Get(), std::string("districts_") + lang);
+                    st.endProgressFocus();
+                }
+
+                // The names on the game's map: seen from far only, the chosen one alone, none when switched off
+                {
+                    const auto camBefore = st.nativeMap;
+                    st.setLanguage("fr");
+                    st.menuOpen = false;
+                    st.nativeMap.active = true;
+                    st.nativeMap.inInterior = false;
+                    st.nativeMap.vpW = 1920.0f;
+                    st.nativeMap.vpH = 1080.0f;
+                    st.nativeMap.camCenterX = -3300.0f;
+                    st.nativeMap.camCenterY = 600.0f;
+                    const auto lookFrom = [&](float pxPerM) {
+                        auto& c = st.nativeMap.fullComposite;
+                        c = lmap::Mat4Col{};
+                        c.c[0][0] = pxPerM;
+                        c.c[3][0] = 960.0f + 3300.0f * pxPerM;
+                        c.c[1][1] = -pxPerM;
+                        c.c[3][1] = 540.0f + 600.0f * pxPerM;
+                        c.c[3][3] = 1.0f;
+                        ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f);
+                    };
+                    lookFrom(0.062f);
+                    CHECK(st.districtNamesDrawn > 15);
+                    saveShot(d2dCtx.Get(), rt.Get(), "districts_map");
+                    CHECK(st.startDistrictFocus(keys));
+                    lookFrom(0.062f);
+                    CHECK(st.districtNamesDrawn == 1);
+                    st.endProgressFocus();
+                    lookFrom(0.5f);
+                    CHECK(st.districtNamesDrawn == 0);
+                    st.cfg.showDistricts = false;
+                    lookFrom(0.062f);
+                    CHECK(st.districtNamesDrawn == 0);
+                    st.cfg.showDistricts = true;
+                    st.nativeMap.active = false;
+                    st.padMenuOpen = true;
+                    st.padMenuRow = static_cast<int>(lmap::PadRow::District);
+                    CHECK(st.startDistrictFocus(keys));
+                    ui.render(d2dCtx.Get(), st, icons, tel, 1920.0f, 1080.0f);
+                    saveShot(d2dCtx.Get(), rt.Get(), "districts_pad");
+                    st.endProgressFocus();
+                    st.padMenuOpen = false;
+                    st.padMenuRow = 0;
+                    st.nativeMap = camBefore;
+                    st.menuOpen = true;
+                }
+
+                // The file: a marker set right by hand, a place named twice, and no file at all
+                const auto file = std::filesystem::temp_directory_path() / "leonidanativemap_districts.txt";
+                const auto first = st.data.mapgenie.markers[st.data.districts[keys].markers.front()];
+                { std::ofstream(file, std::ios::binary) << "\xEF\xBB\xBF# test\r\nNorth | Port Gellhorn, Grayson\r\nSouth | Key Lento, Grayson\r\n" << first.id << " = North\r\n1 = Nowhere\r\n"; }
+                CHECK(st.data.loadDistricts(file) && st.data.districts.size() == 2);
+                CHECK(st.data.mapgenie.markers[st.data.districts[1].markers.front()].district == 1);
+                for (const auto& m : st.data.mapgenie.markers) if (m.id == first.id) CHECK(m.district == 0);
+                std::filesystem::remove(file);
+                CHECK(!st.data.loadDistricts(file) && !st.districtsAvailable());
+                CHECK((st.padHiddenRows(false) & lmap::padRowBit(lmap::PadRow::District)) != 0);
+                draw();
+                CHECK(st.menuRows.size() == lines.size() + lmap::kProgressGroups);  // the goals, whatever the view chosen
+                CHECK(st.data.loadDistricts(st.baseDir / "data" / "districts.txt") && st.data.districts.size() == 29);
+                st.progressByDistrict = false;
+                st.gameProgress = progressBefore;
+            }
             st.cfg.hideCollected = hide;
 
             st.activeTab = lmap::MenuTab::Progress;
@@ -3531,6 +4442,7 @@ int main(int argc, char** argv) {
         };
         for (const auto& [what, change] : playing) {
             change();
+            now += 0.06;  // what only moves waits its turn
             const bool first = ask(), second = ask();
             if (!first || second) std::fprintf(stderr, "redraw while playing: %s\n", what);
             CHECK(first && !second);
@@ -3541,6 +4453,48 @@ int main(int argc, char** argv) {
         CHECK(ask() && !ask());
         tel.idleCam = false;
         st.gamePaused = false;
+
+        // The player and the minimap move all the time: 20 pictures a second at most, and the last place drawn in
+        // the end; any other change does not wait
+        {
+            now += 1.0;
+            ask();
+            int drawn = 0;
+            const double start = now;
+            while (now < start + 1.0) {
+                tel.wx += 0.1;
+                st.minimapSnap.fullComposite.c[3][1] += 0.1f;
+                drawn += ask() ? 1 : 0;
+            }
+            CHECK(drawn >= 18 && drawn <= 21);
+            now += 0.06;
+            tel.wx += 1.0;
+            CHECK(ask() && !ask());
+            tel.wx += 1.0;
+            CHECK(!ask());
+            ++cat.collectedCount;
+            CHECK(ask() && !ask());
+            --cat.collectedCount;
+            CHECK(ask() && !ask());
+            tel.wx += 1.0;
+            CHECK(!ask());
+            now += 0.06;
+            CHECK(ask() && !ask());
+            tel.wx += 1.0;
+            CHECK(!ask());
+            tel.idleCam = !tel.idleCam;  // the HUD goes: the icons at once too
+            CHECK(ask() && !ask());
+            tel.idleCam = !tel.idleCam;
+            CHECK(ask() && !ask());
+            st.nativeMap.active = true;  // on the map every move is drawn
+            CHECK(ask() && !ask());
+            for (int i = 0; i < 5; ++i) {
+                st.nativeMap.fullComposite.c[3][0] += 0.5f;
+                CHECK(ask() && !ask());
+            }
+            st.nativeMap.active = false;
+            CHECK(ask() && !ask());
+        }
 
         // No marker near enough for the minimap, and no list of what is near: the mod draws nothing while
         // playing, so a player who moves or turns the camera does not have the overlay drawn again
@@ -3559,14 +4513,17 @@ int main(int argc, char** argv) {
         st.cfg.showNearbyHud = true;  // the list of what is near follows the player
         CHECK(ask() && !ask());
         tel.wx += 3.0;
+        now += 0.06;
         CHECK(ask() && !ask());
         st.cfg.showNearbyHud = false;
         CHECK(ask() && !ask());
         st.minimapNear = true;  // a marker comes near: drawn again, and at every move from then on
         CHECK(ask() && !ask());
         tel.wx += 3.0;
+        now += 0.06;
         CHECK(ask() && !ask());
         st.minimapSnap.hudX += 0.001f;
+        now += 0.06;
         CHECK(ask() && !ask());
         st.nativeMap.active = true;  // on the map the player's place is on the cards, whatever the minimap has
         st.minimapNear = false;
@@ -3783,7 +4740,145 @@ int main(int argc, char** argv) {
         CHECK(settings() == atFirst);
         st.settingsOpen.fill(true);
         draw();
-        CHECK(settings() == 32);  // none lost (the Route key: 32)
+        CHECK(settings() == 36);  // none lost (the Route key: 32, the controller menu: 33, the search circle: 34, the districts: 35, the copies: 36)
+        {
+            // The search circle in the settings: a click goes to the next size
+            const auto row = std::find_if(st.menuRows.begin(), st.menuRows.end(),
+                [](const auto& r) { return r.kind == lmap::MenuListRow::Kind::SettingItem && r.settingId == lmap::SET_SEARCH_CIRCLE; });
+            CHECK(row != st.menuRows.end());
+            st.cfg.searchCircleM = 0;
+            click(st.listRect.left + 60.0f, st.listRect.top + (row - st.menuRows.begin()) * 31.0f - st.listScroll + 15.0f);
+            CHECK(st.cfg.searchCircleM == 25 && st.data.searchCircleM == 25);
+            // The card of a marker in a circle: no guide text, a button for the exact spot
+            st.cfg.searchCircleM = st.data.searchCircleM = 100;
+            lmap::MarkerRef vagueRef;
+            for (int i = 0; i < static_cast<int>(st.data.mapgenie.markers.size()) && !vagueRef.valid(); ++i) {
+                const auto& vm = st.data.mapgenie.markers[i];
+                if (vm.catIndex >= 0 && st.data.vague(vm) && !vm.displayDescription().empty()) vagueRef = {lmap::MapSource::MapGenie, i};
+            }
+            CHECK(vagueRef.valid());
+            st.pinnedMarker = vagueRef;
+            draw();
+            saveShot(d2dCtx.Get(), rt.Get(), "cercle-fiche");
+            const auto reveal = std::find_if(st.buttons.begin(), st.buttons.end(), [](const auto& b) { return b.id == lmap::BTN_DETAIL_REVEAL; });
+            CHECK(reveal != st.buttons.end());
+            click((reveal->rect.left + reveal->rect.right) * 0.5f, (reveal->rect.top + reveal->rect.bottom) * 0.5f);
+            CHECK(!st.data.vague(*st.data.getMarker(vagueRef)) &&
+                  std::none_of(st.buttons.begin(), st.buttons.end(), [](const auto& b) { return b.id == lmap::BTN_DETAIL_REVEAL; }));
+            st.data.mapgenie.markers[vagueRef.index].revealed = false;
+            st.pinnedMarker = {};
+            st.cfg.searchCircleM = st.data.searchCircleM = 0;
+        }
+        {
+            // Going back to a copy of the progress, with real clicks: two for the copy, any other gives up
+            namespace fs = std::filesystem;
+            const auto dir = fs::temp_directory_path() / "leonida_restore_test";
+            fs::remove_all(dir);
+            fs::create_directories(dir / "backups");
+            const auto savedPath = st.data.progressPath;
+            const auto savedProgress = st.data.progress;
+            const bool savedSync = st.cfg.gameSync;
+            st.cfg.gameSync = true;
+            st.data.progressPath = dir / "progress.json";
+            std::vector<std::string> some;
+            for (const auto& m : st.data.mapgenie.markers) if (m.catIndex >= 0 && some.size() < 40) some.push_back(m.progressKey);
+            const auto recount = [&] { for (auto* ds : {&st.data.gamersky, &st.data.mapgenie}) ds->recountCollected(st.data.progress); };
+            const auto counted = [&] { int n = 0; for (const auto& c : st.data.mapgenie.categories) n += c.collectedCount; return n; };
+            const auto clickRow = [&](int id) {
+                const auto row = std::find_if(st.menuRows.begin(), st.menuRows.end(),
+                    [&](const auto& r) { return r.kind == lmap::MenuListRow::Kind::SettingItem && r.settingId == id; });
+                if (row == st.menuRows.end()) return false;
+                const float top = (row - st.menuRows.begin()) * 31.0f;
+                st.listScroll = std::clamp(top - 60.0f, 0.0f, st.listMaxScroll);
+                click(st.listRect.left + 60.0f, st.listRect.top + top - st.listScroll + 15.0f);
+                return true;
+            };
+            st.data.progress = {};
+            recount();
+            CHECK(clickRow(lmap::SET_RESTORE) && !st.restoreOpen && st.toastText == st.texts.text("input.restore_none"));
+            for (const auto& [day, n] : {std::pair{"20261220", 10}, std::pair{"20261221", 25}, std::pair{"20261222", 40}}) {
+                st.data.progress.collected = {some.begin(), some.begin() + n};
+                CHECK(st.data.saveProgress() && lmap::ProgressStore::keepDatedCopy(st.data.progressPath, day));
+            }
+            std::ofstream(dir / "backups" / "progress-20261219.json") << "{";
+            recount();
+            CHECK(counted() == 40);
+            CHECK(clickRow(lmap::SET_RESTORE) && st.restoreOpen && st.progressCopies.size() == 4 && settings() == 41);  // and the note
+            CHECK(clickRow(lmap::SET_RESTORE_NOTE) && st.restoreOpen);
+            const int C0 = lmap::SET_RESTORE_COPY_0;
+            CHECK(clickRow(C0) && st.restoreArmed < 0 && clickRow(C0 + 3) && st.restoreArmed < 0);  // the same as now, unreadable
+            CHECK(clickRow(C0 + 1) && st.restoreArmed == 1 && clickRow(C0 + 1) && counted() == 40);   // a double click is one click
+            CHECK(clickRow(C0 + 2) && st.restoreArmed == 2);                                          // another copy: asked again
+            st.animTime += 1.0;
+            CHECK(clickRow(lmap::SET_COLLECT_SOUND) && st.restoreArmed < 0 && clickRow(lmap::SET_COLLECT_SOUND));
+            CHECK(clickRow(C0 + 2) && st.restoreArmed == 2);
+            click(st.listRect.left + 60.0f, st.listRect.top - 4.0f);
+            CHECK(st.restoreArmed < 0 && counted() == 40);
+            // The progress of now, on no copy: put aside, in the list
+            st.data.progress.collected = {some.begin(), some.begin() + 33};
+            recount();
+            CHECK(clickRow(C0 + 1));
+            if (std::getenv("LEONIDA_SHOTS")) saveShot(d2dCtx.Get(), rt.Get(), "restaurer-demande");
+            st.animTime += 1.0;
+            CHECK(clickRow(C0 + 1) && counted() == 25 && st.data.progress.collected.size() == 25 && st.searchDirty);
+            CHECK(st.progressCopies.size() == 5 && st.progressCopies[0].beforeRestore() && st.progressCopies[0].collected.size() == 33);
+            CHECK(st.restoreArmed < 0 && st.restoreOpen);
+            const lmap::Translations savedTexts = st.texts;
+            for (const std::string lang : {"fr", "en", "de", "ru", "zh", "es", "pt-BR", "it", "pl"}) {
+                st.texts.load(assetsDir / "data" / "lang", lang);
+                const std::wstring months = st.texts.text("ui.restore_months");
+                CHECK(std::count(months.begin(), months.end(), L'|') == 11);
+                for (const char* format : {"ui.restore_day", "ui.restore_before"}) {
+                    CHECK(lmap::copyLabel(st.texts.text(format), months, "20261221-140512").find(L'{') == std::wstring::npos);
+                }
+                st.toastTimer = 0.0;
+                draw();
+                saveShot(d2dCtx.Get(), rt.Get(), "restaurer-" + lang);
+            }
+            CHECK(lmap::copyLabel(L"{day} {month}, {time}", L"a|b", "20260203-140512") == L"3 02, 14:05");
+            st.texts = savedTexts;
+            // Back to where it was
+            CHECK(clickRow(C0));
+            st.animTime += 1.0;
+            CHECK(clickRow(C0) && counted() == 33);
+            // Closed with the menu, or by its own line
+            CHECK(clickRow(lmap::SET_RESTORE) && !st.restoreOpen && settings() == 36);
+            CHECK(clickRow(lmap::SET_RESTORE) && st.restoreOpen);
+            st.leavePresetEditing();
+            draw();
+            CHECK(!st.restoreOpen && settings() == 36);
+            st.cfg.gameSync = savedSync;
+            st.data.progressPath = savedPath;
+            st.data.progress = savedProgress;
+            recount();
+            st.toastTimer = 0.0;
+            st.listScroll = 0.0f;
+            draw();
+            fs::remove_all(dir);
+            std::printf("[PASS] Progress copies: listed, asked, restored and taken back from the menu\n");
+        }
+        if (std::getenv("LEONIDA_SHOTS")) {
+            // The card with the controller's held buttons (map_pad.h), a hold under way, each language
+            const lmap::Translations savedTexts = st.texts;
+            st.menuOpen = false;
+            st.mapPadInUse = true;
+            st.mapPadHolding = 1;
+            st.mapPadProgress = 0.6f;
+            for (int i = 0; i < static_cast<int>(st.data.mapgenie.markers.size()); ++i) {
+                if (st.data.mapgenie.markers[i].catIndex >= 0) { st.pinnedMarker = {lmap::MapSource::MapGenie, i}; break; }
+            }
+            for (const std::string lang : {"fr", "en", "de", "ru", "zh", "es", "pt-BR", "it", "pl"}) {
+                st.texts.load(assetsDir / "data" / "lang", lang);
+                draw();
+                saveShot(d2dCtx.Get(), rt.Get(), "manette-carte-" + lang);
+            }
+            st.texts = savedTexts;
+            st.pinnedMarker = {};
+            st.mapPadInUse = false;
+            st.mapPadHolding = 0;
+            st.mapPadProgress = 0.0f;
+            st.menuOpen = true;
+        }
 
         // What is written can be read in every theme
         const auto light = [](uint32_t rgb) {
@@ -3816,7 +4911,7 @@ int main(int argc, char** argv) {
             CHECK(theme(style));
             CHECK(!st.visiblePins.empty());
             const std::string n = std::to_string(style);
-            for (const std::string lang : {"fr", "en", "ru", "zh", "de"}) {
+            for (const std::string lang : {"fr", "en", "ru", "zh", "de", "es", "pt-BR", "it", "pl"}) {
                 st.texts.load(assetsDir / "data" / "lang", lang);
                 draw();
                 saveShot(d2dCtx.Get(), rt.Get(), "theme-" + n + "-reglages-" + lang);

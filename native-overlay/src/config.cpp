@@ -1,6 +1,8 @@
 #include "config.h"
 #include "ui_strings.h"
 #include "json_mini.h"
+#include "pad_menu.h"
+#include "map_pad.h"
 #include "safe_file.h"
 #include <algorithm>
 #include <cctype>
@@ -259,6 +261,18 @@ bool Config::load(const std::filesystem::path& iniPath) {
             routeNext = parseBool(v, true);
         } else if (k == "tour_length") {
             tourLength = std::clamp(std::atoi(v.c_str()), 5, 20);
+        } else if (k == "pad_menu") {
+            padMenu = parseBool(v, true);
+        } else if (k == "pad_menu_combo") {
+            padMenuCombo = padComboFromName(v, 0);
+        } else if (k == "map_pad_collect") {
+            mapPadCollect = mapPadButtonFromName(v, 0x8000);
+        } else if (k == "map_pad_teleport") {
+            mapPadTeleport = mapPadButtonFromName(v, 0x4000);
+        } else if (k == "show_districts") {
+            showDistricts = parseBool(v, true);
+        } else if (k == "search_circle") {
+            searchCircleM = std::clamp(std::atoi(v.c_str()), 0, 500);
         } else if (k == "vise_icons") {
             viseIcons = parseBool(v, true);
         } else if (k == "minimap_blips") {
@@ -270,7 +284,7 @@ bool Config::load(const std::filesystem::path& iniPath) {
         } else if (k == "cursor_probe") {
             cursorProbe = std::clamp(std::atoi(v.c_str()), 0, kCursorProbeMax);
         } else if (k == "overlay_copy") {
-            overlayCopy = parseBool(v, false);
+            overlayCopy = parseBool(v, false) ? 1 : 0;
         } else if (k == "stat_probe") {
             statProbe = parseBool(v, false);
         } else if (k == "minimap_blip_catalog") {
@@ -433,11 +447,17 @@ bool Config::save(const std::filesystem::path& iniPath) const {
     if (!viseIcons) f << "vise_icons=0\n";
     if (!routeNext) f << "route_next=0\n";
     if (tourLength != 10) f << "tour_length=" << tourLength << "\n";
+    f << "pad_menu=" << (padMenu ? 1 : 0) << "\n";
+    f << "pad_menu_combo=" << padComboName(padMenuCombo) << "\n";
+    f << "map_pad_collect=" << mapPadButtonName(mapPadCollect) << "\n";
+    f << "map_pad_teleport=" << mapPadButtonName(mapPadTeleport) << "\n";
+    if (!showDistricts) f << "show_districts=0\n";
+    if (searchCircleM != 0) f << "search_circle=" << searchCircleM << "\n";
     f << "minimap_blips=" << minimapBlips << "\n";
     f << "minimap_blip_range=" << minimapBlipRange << "\n";
     f << "minimap_blip_style=" << minimapBlipStyle << "\n";
     if (minimapBlipCatalog) f << "minimap_blip_catalog=1\n";
-    if (overlayCopy) f << "overlay_copy=1\n";
+    if (overlayCopy >= 0) f << "overlay_copy=" << overlayCopy << "\n";
     if (statProbe) f << "stat_probe=1\n";
     if (cursorProbe) f << "cursor_probe=" << cursorProbe << "\n";
     f << "tracker_x=" << trackerX << "\n";
@@ -556,20 +576,102 @@ std::string ProgressStore::today() {
     return day;
 }
 
+std::string ProgressStore::now() {
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    char text[32];
+    std::snprintf(text, sizeof(text), "%04u%02u%02u-%02u%02u%02u", static_cast<unsigned>(t.wYear), static_cast<unsigned>(t.wMonth),
+                  static_cast<unsigned>(t.wDay), static_cast<unsigned>(t.wHour), static_cast<unsigned>(t.wMinute),
+                  static_cast<unsigned>(t.wSecond));
+    return text;
+}
+
+namespace {
+
+constexpr const char* kDatedHead = "progress-";
+constexpr const char* kBeforeHead = "before-restore-";
+
+// The stamp of a copy's file name, digits where `shape` has a 0; empty for any other file
+std::string copyStamp(const std::string& name, const std::string& head, const std::string& shape) {
+    static const std::string tail = ".json";
+    if (name.size() != head.size() + shape.size() + tail.size()) return {};
+    if (name.compare(0, head.size(), head) != 0 || name.compare(head.size() + shape.size(), tail.size(), tail) != 0) return {};
+    const std::string stamp = name.substr(head.size(), shape.size());
+    for (size_t i = 0; i < shape.size(); ++i) {
+        if (shape[i] == '0' ? stamp[i] < '0' || stamp[i] > '9' : stamp[i] != shape[i]) return {};
+    }
+    return stamp;
+}
+std::string datedStamp(const std::string& name) { return copyStamp(name, kDatedHead, "00000000"); }
+std::string beforeStamp(const std::string& name) { return copyStamp(name, kBeforeHead, "00000000-000000"); }
+
+// In UTF-8: string() throws for a name the system's code page does not have
+std::vector<std::string> fileNames(const std::filesystem::path& dir) {
+    std::vector<std::string> names;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto name = it->path().filename().u8string();
+        names.emplace_back(name.begin(), name.end());
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+// Only the names given by the mod are ever deleted: what the player puts there stays
+void keepLast(const std::filesystem::path& dir, std::string (*stampOf)(const std::string&), int keep) {
+    std::vector<std::string> found;
+    for (auto& name : fileNames(dir)) {
+        if (!stampOf(name).empty()) found.push_back(std::move(name));
+    }
+    for (size_t i = 0; i + static_cast<size_t>(keep > 1 ? keep : 1) < found.size(); ++i) {
+        const auto old = dir / found[i];
+        DeleteFileW(old.c_str());
+    }
+}
+
+}  // namespace
+
+std::vector<ProgressCopy> ProgressStore::copies(const std::filesystem::path& jsonPath) {
+    const auto dir = jsonPath.parent_path() / "backups";
+    std::vector<ProgressCopy> out;
+    for (const auto& name : fileNames(dir)) {
+        ProgressCopy copy;
+        copy.stamp = datedStamp(name);
+        if (copy.stamp.empty()) copy.stamp = beforeStamp(name);
+        if (copy.stamp.empty()) continue;
+        std::string content;
+        copy.readable = readWholeFile(dir / name, content) == FileRead::Read && parse(content, copy.collected) && !copy.collected.empty();
+        out.push_back(std::move(copy));
+    }
+    std::sort(out.begin(), out.end(), [](const ProgressCopy& a, const ProgressCopy& b) { return a.stamp > b.stamp; });
+    return out;
+}
+
+bool ProgressStore::restore(const std::filesystem::path& jsonPath, const ProgressCopy& copy, const std::string& stamp, int keep) {
+    if (m_locked || !copy.readable) return false;  // locked: what would be replaced was never read
+    const auto dir = jsonPath.parent_path() / "backups";
+    const auto before = dir / (kBeforeHead + stamp + ".json");
+    const auto kept = copies(jsonPath);
+    const bool aside = !collected.empty() && std::none_of(kept.begin(), kept.end(), [&](const ProgressCopy& c) {
+        return c.readable && c.collected == collected;
+    });
+    if (aside && !writeWholeFile(before, text())) return false;
+    ProgressStore restored;
+    restored.collected = copy.collected;
+    if (!restored.save(jsonPath)) {
+        if (aside) DeleteFileW(before.c_str());
+        return false;
+    }
+    collected = std::move(restored.collected);
+    keepLast(dir, beforeStamp, keep);
+    return true;
+}
+
 bool ProgressStore::keepDatedCopy(const std::filesystem::path& jsonPath, const std::string& day, int keep) {
     namespace fs = std::filesystem;
-    static const std::string head = "progress-", tail = ".json";
-    const auto dated = [](const std::string& name) {
-        if (name.size() != head.size() + 8 + tail.size()) return false;
-        if (name.compare(0, head.size(), head) != 0 || name.compare(head.size() + 8, tail.size(), tail) != 0) return false;
-        for (size_t i = 0; i < 8; ++i) {
-            if (name[head.size() + i] < '0' || name[head.size() + i] > '9') return false;
-        }
-        return true;
-    };
     const fs::path dir = jsonPath.parent_path() / "backups";
-    const std::string name = head + day + tail;
-    if (!dated(name)) return false;
+    const std::string name = kDatedHead + day + ".json";
+    if (datedStamp(name).empty()) return false;
     std::error_code ec;
     if (fs::exists(dir / name, ec)) return false;
     fs::create_directories(dir, ec);
@@ -581,17 +683,7 @@ bool ProgressStore::keepDatedCopy(const std::filesystem::path& jsonPath, const s
         DeleteFileW(part.c_str());
         return false;
     }
-    // Only the names this function gives are ever deleted: what the player puts there stays
-    std::vector<std::string> copies;
-    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        const std::string found = it->path().filename().string();
-        if (dated(found)) copies.push_back(found);
-    }
-    std::sort(copies.begin(), copies.end());
-    for (size_t i = 0; i + static_cast<size_t>(keep > 1 ? keep : 1) < copies.size(); ++i) {
-        const fs::path old = dir / copies[i];
-        DeleteFileW(old.c_str());
-    }
+    keepLast(dir, datedStamp, keep);
     return true;
 }
 

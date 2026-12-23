@@ -47,6 +47,8 @@ struct RegionLabel {
     std::wstring wname;
     double tx = 0.0;
     double ty = 0.0;
+    double wx = 0.0;
+    double wy = 0.0;
 };
 
 struct Marker {
@@ -54,6 +56,7 @@ struct Marker {
     MapSource source = MapSource::Gamersky;
     int catId = 0;
     int catIndex = -1;     // index into Dataset::categories
+    int district = -1;     // index into MapDataStore::districts; only MapGenie's markers of the 100% have one
     std::string progressKey;
     std::string title;
     std::wstring wtitle;
@@ -70,6 +73,8 @@ struct Marker {
     // progress mutation (load, toggleCollected, markCollectedKeys,
     // recountCollected) so per-frame render paths never hash the key string.
     bool collectedCached = false;
+    // The player asked for its exact spot (the card's button): no search circle for it this session
+    bool revealed = false;
 
     const std::wstring& displayTitle() const { return wtitleLocal.empty() ? wtitle : wtitleLocal; }
     const std::wstring& displayDescription() const { return wdescLocal.empty() ? wdesc : wdescLocal; }
@@ -122,8 +127,38 @@ public:
     ProgressStore progress;
     std::filesystem::path progressPath;
     std::filesystem::path filtersPath;  // baseDir/filters.txt, the categories shown on the map
+    // Anti-spoiler (Config::searchCircleM, copied here by the overlay): an uncollected marker that is not revealed
+    // is shown at the centre of a circle of this radius that holds it. Everything the player sees of a marker's
+    // place (the map, the minimap, routes, tours, distances) goes through shownPos; 0 = the exact spot.
+    int searchCircleM = 0;
+    bool vague(const Marker& m) const { return searchCircleM > 0 && !m.collectedCached && !m.revealed; }
+    void shownPos(const Marker& m, double& wx, double& wy) const;
+    // Shows this marker's exact spot from now on (this session); false when it is not one shown in a circle
+    bool reveal(const MarkerRef& ref);
 
     bool loadAll(const std::filesystem::path& baseDir);
+
+    // The districts of the progress by district (data/districts.txt): each groups places of MapGenie, and a
+    // marker counted in the game's 100% belongs to the one of the nearest place.
+    struct District {
+        std::string name;
+        std::wstring wname;
+        std::vector<int> markers;    // indices into mapgenie.markers
+        double wx = 0.0, wy = 0.0;   // the middle of them, where its name goes on the map
+    };
+    std::vector<District> districts;
+    int districtFilter = -1;  // only this district's markers are shown and routed to, -1: all
+    // False when the file is missing or names no district: there is then no progress by district.
+    bool loadDistricts(const std::filesystem::path& path);
+    // Whether the filters show this marker (its category, and the district chosen), found or not
+    bool shown(const Dataset& ds, const Marker& m) const {
+        return m.catIndex >= 0 && m.catIndex < static_cast<int>(ds.categories.size()) &&
+               ds.categories[m.catIndex].enabled && inDistrict(m);
+    }
+    bool inDistrict(const Marker& m) const { return districtFilter < 0 || m.district == districtFilter; }
+    // The markers of a category, and the found ones, in the district chosen (everywhere without one)
+    void categoryCounts(MapSource source, int catIndex, int& outCollected, int& outTotal) const;
+
     // The mod's own icons: "<mg|gs> <category id> <x> <y> <w> <h>" per line, places in
     // icons/arcade_atlas.png. Lines that make no sense are skipped. Returns the categories served.
     int loadOwnIcons(const std::filesystem::path& path);
@@ -175,6 +210,8 @@ public:
     ProgressNotice progressNotice = ProgressNotice::None;
     int progressRecovered = 0;
     bool saveProgress(int tries = 6);
+    // Goes back to a copy (ProgressStore::restore), markers and counts included
+    bool restoreProgress(const ProgressCopy& copy, const std::string& stamp);
     // Called every few seconds: writes what an earlier save could not
     void retryProgressSave();
     bool isCollected(const MarkerRef& ref) const;
@@ -200,14 +237,16 @@ public:
         double dist = 0.0;
         const Category* category = nullptr;
         const CategoryGroup* group = nullptr;
+        bool vague = false;  // wx, wy are the centre of its search circle (searchCircleM)
     };
     void nearestUncollected(MapSource activeSource, double wx, double wy, double maxDist,
                             size_t maxCount, std::vector<NearbyMarker>& out) const;
     // The uncollected marker nearest to (wx, wy) for a route: among the enabled categories of the active
     // source, or only in one category (onlySource and onlyCat, any category with onlyCat -1, enabled or not),
-    // never `skip`. Not valid when there is none. outDist receives its distance.
+    // never `skip`. Not valid when there is none. outDist receives its distance. From the places the player is
+    // shown (search circles' centres), or from the exact spots with `exact` (ticking what the player stands on).
     MarkerRef nearestUncollectedRef(MapSource activeSource, double wx, double wy, MapSource onlySource, int onlyCat,
-                                    const MarkerRef& skip = {}, double* outDist = nullptr) const;
+                                    const MarkerRef& skip = {}, double* outDist = nullptr, bool exact = false) const;
     // Every uncollected marker the same choice gives (for a tour), in no particular order.
     void uncollectedRefs(MapSource activeSource, MapSource onlySource, int onlyCat, std::vector<MarkerRef>& out) const;
     // Add-only: marks the markers owning these progress keys, never unmarks. Returns how many were new.
