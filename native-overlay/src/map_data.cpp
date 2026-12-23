@@ -85,7 +85,6 @@ bool Dataset::loadFromJson(const std::filesystem::path& path, MapSource src, con
     catIdToIndex.clear();
     regions.clear();
     markers.clear();
-    for (auto& cell : grid) cell.clear();
     worldGrid.clear();
     worldGridW = 0;
     worldGridH = 0;
@@ -179,11 +178,6 @@ bool Dataset::loadFromJson(const std::filesystem::path& path, MapSource src, con
             m.ty = clampCoord(jm.getNumber("ty"), 0.0, 1.0);
             m.wx = clampCoord(jm.getNumber("wx"), -100000.0, 100000.0);
             m.wy = clampCoord(jm.getNumber("wy"), -100000.0, 100000.0);
-
-            int mIdx = static_cast<int>(markers.size());
-            int gx = cellIndex(m.tx * kGridN, kGridN);
-            int gy = cellIndex(m.ty * kGridN, kGridN);
-            grid[gy * kGridN + gx].push_back(mIdx);
 
             m.collectedCached = progress.isCollected(m.progressKey);
             if (m.catIndex >= 0) {
@@ -333,26 +327,6 @@ void Dataset::queryWorldRect(double minWx, double minWy, double maxWx, double ma
             for (int idx : cell) {
                 const auto& m = markers[idx];
                 if (m.wx >= minWx && m.wx <= maxWx && m.wy >= minWy && m.wy <= maxWy) {
-                    outIndices.push_back(idx);
-                }
-            }
-        }
-    }
-}
-
-void Dataset::queryRect(double minTx, double minTy, double maxTx, double maxTy, std::vector<int>& outIndices) const {
-    outIndices.clear();
-    if (!loaded) return;
-    int gx0 = cellIndex(minTx * kGridN, kGridN);
-    int gx1 = cellIndex(maxTx * kGridN, kGridN);
-    int gy0 = cellIndex(minTy * kGridN, kGridN);
-    int gy1 = cellIndex(maxTy * kGridN, kGridN);
-    for (int gy = gy0; gy <= gy1; ++gy) {
-        for (int gx = gx0; gx <= gx1; ++gx) {
-            const auto& cell = grid[gy * kGridN + gx];
-            for (int idx : cell) {
-                const auto& m = markers[idx];
-                if (m.tx >= minTx && m.tx <= maxTx && m.ty >= minTy && m.ty <= maxTy) {
                     outIndices.push_back(idx);
                 }
             }

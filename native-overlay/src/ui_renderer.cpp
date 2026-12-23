@@ -1,4 +1,5 @@
 #include "ui_renderer.h"
+#include "coords.h"
 #include "pad_menu.h"
 #include "map_pad.h"
 #include "setup_guide.h"
@@ -49,9 +50,7 @@ const wchar_t* tr(const OverlayAppState& st, const char* key) {
     return st.texts.text(key);
 }
 
-const wchar_t* kQuickTagsZh[5] = {L"收藏卡", L"火烈鸟", L"改款武器", L"藏身处", L"出众载具"};
-const wchar_t* kQuickTagsEn[5] = {L"Card", L"Mural", L"Stunt", L"Safehouse", L"ATM"};
-// Labels of the quick tags, translated; the term searched stays the one of the data (above)
+// Labels of the quick tags, translated; the term searched stays the one of the data (app_state.h)
 const char* kQuickTagLabelsEn[5] = {"search.tag.en.0", "search.tag.en.1", "search.tag.en.2", "search.tag.en.3", "search.tag.en.4"};
 const char* kQuickTagLabelsZh[5] = {"search.tag.zh.0", "search.tag.zh.1", "search.tag.zh.2", "search.tag.zh.3", "search.tag.zh.4"};
 }  // namespace

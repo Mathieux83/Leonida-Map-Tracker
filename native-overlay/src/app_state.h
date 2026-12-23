@@ -43,6 +43,10 @@ struct HitButton {
     D2D1_RECT_F rect{};
 };
 
+// Quick-search tags: the term searched in the data, one row of pills (ui_renderer) and its clicks (input_controller)
+inline constexpr const wchar_t* kQuickTagsZh[5] = {L"收藏卡", L"火烈鸟", L"改款武器", L"藏身处", L"出众载具"};
+inline constexpr const wchar_t* kQuickTagsEn[5] = {L"Card", L"Mural", L"Stunt", L"Safehouse", L"ATM"};
+
 enum ButtonId : int {
     BTN_NONE = 0,
     BTN_CLOSE_MENU = 1,

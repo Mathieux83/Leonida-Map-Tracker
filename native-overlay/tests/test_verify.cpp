@@ -360,7 +360,7 @@ int main(int argc, char** argv) {
     std::printf("[PASS] Config INI, ui_language & sync_delay_ms persistence (KB/M only)\n");
 
     // 1c. Bornes (audit 2026-12-23, etape 2): JSON profond / contenu apres la racine /
-    // getInt borne, coordonnees clamp, config atoi/calibration/synchro bornes.
+    // getInt borne, coordonnees clamp, config atoi/synchro bornes.
     {
         lmap::Json j;
         const std::string deep(500, '[');
@@ -385,7 +385,7 @@ int main(int argc, char** argv) {
                  "{\"id\":1,\"catId\":2,\"title\":\"A\",\"tx\":1e30,\"ty\":-1e30,\"wx\":1e30,\"wy\":-1e30},"
                  "{\"id\":2,\"catId\":1e30,\"title\":\"B\",\"tx\":-1e30,\"ty\":1e30,\"wx\":-1e30,\"wy\":1e30}]}";
         }
-        auto dsPtr = std::make_unique<lmap::Dataset>();  // its grids are ~100 KB: not on this stack
+        auto dsPtr = std::make_unique<lmap::Dataset>();  // its world grid is large: not on this stack
         lmap::Dataset& ds = *dsPtr;
         const lmap::ProgressStore noProgress;
         CHECK(ds.loadFromJson(extreme, lmap::MapSource::Gamersky, noProgress));
@@ -400,8 +400,6 @@ int main(int argc, char** argv) {
               ds.categories[0].iconRect.w > 0 && ds.categories[0].iconRect.w <= 65535);
         CHECK(ds.markers[1].catId == INT_MAX && ds.markers[1].catIndex == -1);
         std::vector<int> hits;
-        ds.queryRect(-1e30, -1e30, 1e30, 1e30, hits);
-        CHECK(hits.size() == 2);
         ds.queryWorldRect(-1e30, -1e30, 1e30, 1e30, hits);
         CHECK(hits.size() == 2);
         std::filesystem::remove(extreme);
@@ -414,7 +412,7 @@ int main(int argc, char** argv) {
                  "tour_length=abc\n"
                  "ui_scale=abc\n"
                  "icon_scale=1e999\n"
-                 "cal_ax=1e30\ncal_bx=1e30\ncal_ay=5\ncal_by=-1e30\n"
+                 "cal_ax=1e30\n"  // legacy calibration keys: ignored, no longer stored
                  "minimap_view=-1e30 -1e30 1e30 1e30\n"
                  "menu_key=F99999999999999999999\n";
         }
@@ -425,19 +423,16 @@ int main(int argc, char** argv) {
         CHECK(bounded.tourLength == def.tourLength);
         CHECK(bounded.uiScale == def.uiScale);
         CHECK(bounded.iconScale == 2.0f);
-        CHECK(bounded.cal.ax == def.cal.ax && bounded.cal.bx == def.cal.bx);
-        CHECK(bounded.cal.ay == def.cal.ay && bounded.cal.by == def.cal.by);
         CHECK(bounded.minimapViewX0 == def.minimapViewX0 && bounded.minimapViewX1 == def.minimapViewX1);
         CHECK(bounded.menuKey == 'N');
         CHECK(lmap::Config::parseKeyName("0x100000000", 'N') == 'N');
         {
             std::ofstream f(tmpIni, std::ios::binary);
-            f << "cal_ax=3.1e-05\ncal_bx=0.62\ncal_ay=-3.1e-05\ncal_by=0.53\nsync_delay_ms=55\n";
+            f << "sync_delay_ms=55\n";
         }
-        lmap::Config calibrated;
-        CHECK(calibrated.load(tmpIni));
-        CHECK(std::fabs(calibrated.cal.ax - 3.1e-05) < 1e-12 && std::fabs(calibrated.cal.bx - 0.62) < 1e-12);
-        CHECK(calibrated.syncDelayMs == 55);
+        lmap::Config resynced;
+        CHECK(resynced.load(tmpIni));
+        CHECK(resynced.syncDelayMs == 55);
         std::filesystem::remove(tmpIni);
     }
     std::printf("[PASS] Bornes JSON/coordonnees/config (audit etape 2)\n");

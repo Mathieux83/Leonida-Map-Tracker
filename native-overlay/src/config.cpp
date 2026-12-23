@@ -376,19 +376,6 @@ bool Config::load(const std::filesystem::path& iniPath) {
             offsetWx = parseDoubleClamped(v, -500.0, 500.0, offsetWx);
         } else if (k == "offset_wy") {
             offsetWy = parseDoubleClamped(v, -500.0, 500.0, offsetWy);
-        } else if (k == "cal_ax") {
-            // Around the measured 3.05e-05, sign included: anything else breaks the map.
-            const double val = parseDoubleClamped(v, -1e30, 1e30, cal.ax);
-            if (val >= 1e-7 && val <= 1e-3) cal.ax = val;
-        } else if (k == "cal_bx") {
-            const double val = parseDoubleClamped(v, -1e30, 1e30, cal.bx);
-            if (val >= -2.0 && val <= 3.0) cal.bx = val;
-        } else if (k == "cal_ay") {
-            const double val = parseDoubleClamped(v, -1e30, 1e30, cal.ay);
-            if (val >= -1e-3 && val <= -1e-7) cal.ay = val;
-        } else if (k == "cal_by") {
-            const double val = parseDoubleClamped(v, -1e30, 1e30, cal.by);
-            if (val >= -2.0 && val <= 3.0) cal.by = val;
         } else {
             --known;
         }
@@ -525,8 +512,7 @@ bool Config::save(const std::filesystem::path& iniPath) const {
     f << "[calibration]\n";
     char buf[256];
     std::snprintf(buf, sizeof(buf),
-                  "offset_wx=%.2f\noffset_wy=%.2f\ncal_ax=%.12e\ncal_bx=%.10f\ncal_ay=%.12e\ncal_by=%.10f\n",
-                  offsetWx, offsetWy, cal.ax, cal.bx, cal.ay, cal.by);
+                  "offset_wx=%.2f\noffset_wy=%.2f\n", offsetWx, offsetWy);
     f << buf;
     std::string content;
     for (const char c : f.str()) {
