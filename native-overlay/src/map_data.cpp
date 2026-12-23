@@ -7,7 +7,9 @@
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <sstream>
 
@@ -50,6 +52,23 @@ uint32_t parseHexRgb(const std::string& hex, uint32_t def = 0x38E8FF) {
     return static_cast<uint32_t>(v & 0xFFFFFFu);
 }
 
+// Coordinates come from a data file: clamp them before any cast or grid sizing,
+// so an extreme (or non-finite) value cannot overflow an int or the world grid.
+double clampCoord(double v, double lo, double hi) {
+    return std::isnan(v) ? 0.0 : std::clamp(v, lo, hi);
+}
+int clampInt(double v, int lo, int hi) {
+    return std::isnan(v) ? lo : static_cast<int>(std::clamp(v, static_cast<double>(lo), static_cast<double>(hi)));
+}
+int clampId(int64_t v) {
+    return static_cast<int>(std::clamp<int64_t>(v, std::numeric_limits<int>::min(),
+                                                std::numeric_limits<int>::max()));
+}
+int cellIndex(double v, int cells) {
+    if (std::isnan(v) || cells <= 0) return 0;
+    return static_cast<int>(std::clamp(std::floor(v), 0.0, static_cast<double>(cells - 1)));
+}
+
 bool containsAny(const std::string& hay, std::initializer_list<const char*> needles) {
     for (const char* n : needles) {
         if (hay.find(n) != std::string::npos) return true;
@@ -90,7 +109,7 @@ bool Dataset::loadFromJson(const std::filesystem::path& path, MapSource src, con
         groups.reserve(jGroups->arr.size());
         for (const auto& jg : jGroups->arr) {
             CategoryGroup g;
-            g.id = static_cast<int>(jg.getInt("id"));
+            g.id = clampId(jg.getInt("id"));
             g.source = src;
             g.name = jg.getString("name");
             g.wname = MapDataStore::utf8ToWide(g.name);
@@ -101,17 +120,17 @@ bool Dataset::loadFromJson(const std::filesystem::path& path, MapSource src, con
             if (auto* jCats = jg.get("categories"); jCats && jCats->isArray()) {
                 for (const auto& jc : jCats->arr) {
                     Category c;
-                    c.id = static_cast<int>(jc.getInt("id"));
+                    c.id = clampId(jc.getInt("id"));
                     c.groupIndex = gIdx;
                     c.source = src;
                     c.name = jc.getString("name");
                     c.wname = MapDataStore::utf8ToWide(c.name);
                     c.rgb = parseHexRgb(jc.getString("color"), g.rgb);
                     if (auto* r = jc.get("iconRect"); r && r->isArray() && r->arr.size() == 4) {
-                        c.iconRect.x = static_cast<int>(r->arr[0].num);
-                        c.iconRect.y = static_cast<int>(r->arr[1].num);
-                        c.iconRect.w = static_cast<int>(r->arr[2].num);
-                        c.iconRect.h = static_cast<int>(r->arr[3].num);
+                        c.iconRect.x = clampInt(r->arr[0].num, 0, 65535);
+                        c.iconRect.y = clampInt(r->arr[1].num, 0, 65535);
+                        c.iconRect.w = clampInt(r->arr[2].num, 0, 65535);
+                        c.iconRect.h = clampInt(r->arr[3].num, 0, 65535);
                     }
                     int cIdx = static_cast<int>(categories.size());
                     catIdToIndex[c.id] = cIdx;
@@ -130,10 +149,10 @@ bool Dataset::loadFromJson(const std::filesystem::path& path, MapSource src, con
             r.name = jr.getString("name");
             if (r.name.empty()) continue;
             r.wname = MapDataStore::utf8ToWide(r.name);
-            r.tx = jr.getNumber("tx");
-            r.ty = jr.getNumber("ty");
-            r.wx = jr.getNumber("wx");
-            r.wy = jr.getNumber("wy");
+            r.tx = clampCoord(jr.getNumber("tx"), 0.0, 1.0);
+            r.ty = clampCoord(jr.getNumber("ty"), 0.0, 1.0);
+            r.wx = clampCoord(jr.getNumber("wx"), -100000.0, 100000.0);
+            r.wy = clampCoord(jr.getNumber("wy"), -100000.0, 100000.0);
             regions.push_back(std::move(r));
         }
     }
@@ -145,7 +164,7 @@ bool Dataset::loadFromJson(const std::filesystem::path& path, MapSource src, con
             Marker m;
             m.id = jm.getInt("id");
             m.source = src;
-            m.catId = static_cast<int>(jm.getInt("catId"));
+            m.catId = clampId(jm.getInt("catId"));
             auto it = catIdToIndex.find(m.catId);
             if (it != catIdToIndex.end()) {
                 m.catIndex = it->second;
@@ -156,14 +175,14 @@ bool Dataset::loadFromJson(const std::filesystem::path& path, MapSource src, con
             m.titleLower = MapDataStore::toLowerAscii(m.title);
             m.desc = jm.getString("desc");
             m.wdesc = MapDataStore::utf8ToWide(m.desc);
-            m.tx = jm.getNumber("tx");
-            m.ty = jm.getNumber("ty");
-            m.wx = jm.getNumber("wx");
-            m.wy = jm.getNumber("wy");
+            m.tx = clampCoord(jm.getNumber("tx"), 0.0, 1.0);
+            m.ty = clampCoord(jm.getNumber("ty"), 0.0, 1.0);
+            m.wx = clampCoord(jm.getNumber("wx"), -100000.0, 100000.0);
+            m.wy = clampCoord(jm.getNumber("wy"), -100000.0, 100000.0);
 
             int mIdx = static_cast<int>(markers.size());
-            int gx = std::clamp(static_cast<int>(m.tx * kGridN), 0, kGridN - 1);
-            int gy = std::clamp(static_cast<int>(m.ty * kGridN), 0, kGridN - 1);
+            int gx = cellIndex(m.tx * kGridN, kGridN);
+            int gy = cellIndex(m.ty * kGridN, kGridN);
             grid[gy * kGridN + gx].push_back(mIdx);
 
             m.collectedCached = progress.isCollected(m.progressKey);
@@ -281,14 +300,14 @@ void Dataset::buildWorldGrid() {
     }
     worldGridMinX = minX;
     worldGridMinY = minY;
-    worldGridW = static_cast<int>((maxX - minX) / kWorldCellMeters) + 1;
-    worldGridH = static_cast<int>((maxY - minY) / kWorldCellMeters) + 1;
+    worldGridW = clampInt((maxX - minX) / kWorldCellMeters, 0, 4096) + 1;
+    worldGridH = clampInt((maxY - minY) / kWorldCellMeters, 0, 4096) + 1;
     worldGrid.assign(static_cast<size_t>(worldGridW) * static_cast<size_t>(worldGridH), {});
 
     for (int i = 0; i < static_cast<int>(markers.size()); ++i) {
         const auto& m = markers[i];
-        int gx = std::clamp(static_cast<int>((m.wx - worldGridMinX) / kWorldCellMeters), 0, worldGridW - 1);
-        int gy = std::clamp(static_cast<int>((m.wy - worldGridMinY) / kWorldCellMeters), 0, worldGridH - 1);
+        int gx = cellIndex((m.wx - worldGridMinX) / kWorldCellMeters, worldGridW);
+        int gy = cellIndex((m.wy - worldGridMinY) / kWorldCellMeters, worldGridH);
         worldGrid[static_cast<size_t>(gy) * static_cast<size_t>(worldGridW) + static_cast<size_t>(gx)].push_back(i);
     }
 }
@@ -297,10 +316,10 @@ void Dataset::queryWorldRect(double minWx, double minWy, double maxWx, double ma
     outIndices.clear();
     if (!loaded || worldGridW <= 0 || worldGridH <= 0) return;
     if (maxWx < worldGridMinX || maxWy < worldGridMinY) return;
-    int gx0 = std::clamp(static_cast<int>(std::floor((minWx - worldGridMinX) / kWorldCellMeters)), 0, worldGridW - 1);
-    int gx1 = std::clamp(static_cast<int>(std::floor((maxWx - worldGridMinX) / kWorldCellMeters)), 0, worldGridW - 1);
-    int gy0 = std::clamp(static_cast<int>(std::floor((minWy - worldGridMinY) / kWorldCellMeters)), 0, worldGridH - 1);
-    int gy1 = std::clamp(static_cast<int>(std::floor((maxWy - worldGridMinY) / kWorldCellMeters)), 0, worldGridH - 1);
+    int gx0 = cellIndex((minWx - worldGridMinX) / kWorldCellMeters, worldGridW);
+    int gx1 = cellIndex((maxWx - worldGridMinX) / kWorldCellMeters, worldGridW);
+    int gy0 = cellIndex((minWy - worldGridMinY) / kWorldCellMeters, worldGridH);
+    int gy1 = cellIndex((maxWy - worldGridMinY) / kWorldCellMeters, worldGridH);
     for (int gy = gy0; gy <= gy1; ++gy) {
         for (int gx = gx0; gx <= gx1; ++gx) {
             const auto& cell = worldGrid[static_cast<size_t>(gy) * static_cast<size_t>(worldGridW) + static_cast<size_t>(gx)];
@@ -324,10 +343,10 @@ void Dataset::queryWorldRect(double minWx, double minWy, double maxWx, double ma
 void Dataset::queryRect(double minTx, double minTy, double maxTx, double maxTy, std::vector<int>& outIndices) const {
     outIndices.clear();
     if (!loaded) return;
-    int gx0 = std::clamp(static_cast<int>(std::floor(minTx * kGridN)), 0, kGridN - 1);
-    int gx1 = std::clamp(static_cast<int>(std::floor(maxTx * kGridN)), 0, kGridN - 1);
-    int gy0 = std::clamp(static_cast<int>(std::floor(minTy * kGridN)), 0, kGridN - 1);
-    int gy1 = std::clamp(static_cast<int>(std::floor(maxTy * kGridN)), 0, kGridN - 1);
+    int gx0 = cellIndex(minTx * kGridN, kGridN);
+    int gx1 = cellIndex(maxTx * kGridN, kGridN);
+    int gy0 = cellIndex(minTy * kGridN, kGridN);
+    int gy1 = cellIndex(maxTy * kGridN, kGridN);
     for (int gy = gy0; gy <= gy1; ++gy) {
         for (int gx = gx0; gx <= gx1; ++gx) {
             const auto& cell = grid[gy * kGridN + gx];

@@ -1,6 +1,8 @@
 #pragma once
 #include <cctype>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <cstdlib>
 #include <map>
 #include <string>
@@ -42,7 +44,13 @@ struct Json {
     }
 
     int64_t getInt(const std::string& key, int64_t def = 0) const {
-        if (auto* v = get(key); v && v->isNumber()) return static_cast<int64_t>(v->num);
+        if (auto* v = get(key); v && v->isNumber()) {
+            if (!std::isfinite(v->num)) return def;
+            // (double)INT64_MAX rounds up to 2^63, whose cast would be UB: bound first.
+            if (v->num >= 9223372036854775808.0) return std::numeric_limits<int64_t>::max();
+            if (v->num <= -9223372036854775808.0) return std::numeric_limits<int64_t>::min();
+            return static_cast<int64_t>(v->num);
+        }
         return def;
     }
 
@@ -52,7 +60,9 @@ struct Json {
             static_cast<unsigned char>(src[1]) == 0xBB && static_cast<unsigned char>(src[2]) == 0xBF) {
             pos = 3;
         }
-        return parseValue(src, pos, out);
+        if (!parseValue(src, pos, out, 0)) return false;
+        skipWs(src, pos);
+        return pos == src.size();  // nothing after the root value
     }
 
     static std::string escape(const std::string& s) {
@@ -165,7 +175,8 @@ private:
         return false;
     }
 
-    static bool parseValue(const std::string& s, size_t& i, Json& out) {
+    static bool parseValue(const std::string& s, size_t& i, Json& out, int depth) {
+        if (depth > 128) return false;  // a hostile file must not overflow the stack
         skipWs(s, i);
         if (i >= s.size()) return false;
         char c = s[i];
@@ -188,7 +199,7 @@ private:
                 if (i >= s.size() || s[i] != ':') return false;
                 ++i;
                 Json val;
-                if (!parseValue(s, i, val)) return false;
+                if (!parseValue(s, i, val, depth + 1)) return false;
                 out.obj[std::move(k)] = std::move(val);
                 skipWs(s, i);
                 if (i < s.size() && s[i] == ',') { ++i; continue; }
@@ -205,7 +216,7 @@ private:
             if (i < s.size() && s[i] == ']') { ++i; return true; }
             while (i < s.size()) {
                 Json val;
-                if (!parseValue(s, i, val)) return false;
+                if (!parseValue(s, i, val, depth + 1)) return false;
                 out.arr.push_back(std::move(val));
                 skipWs(s, i);
                 if (i < s.size() && s[i] == ',') { ++i; continue; }
