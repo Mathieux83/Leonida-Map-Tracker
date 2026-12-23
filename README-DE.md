@@ -138,6 +138,8 @@ Laufen die Symbole beim Verschieben der Karte voraus oder hinterher? Dann probie
 </p>
 
 - **Dein Weg zu 100 %:** Der Reiter **100%** zeigt den Gesamtwert des Spiels und seine **35 Zeilen** neben der Zahl der abgehakten Markierungen. **Orange** heißt: Das Spiel zählt mehr als die Karte. Klick auf eine Zeile, um nur den Rest davon zu sehen. Ein zweiter Klick bringt deine Filter zurück. Manche Zeilen haben keine Markierung, zum Beispiel Geld, Tiere oder Herausforderungen.
+- **Fortschritt nach Stadtteil** (1.37): Im Reiter **100%** ordnet „Nach Stadtteil“ die Karte in 29 Stadtteile, mit dem Stand und dem Rest je Stadtteil; ein Klick zeigt nur den Rest dort und bietet eine Tour dorthin an. Nur MapGenie-Markierungen.
+- **Fortschritt wiederherstellen** (1.38): **Einstellungen > Abgleich mit dem Spiel > Meinen Fortschritt wiederherstellen** listet die täglichen Kopien in `LeonidaMap\backups` (die letzten fünf); zwei Klicks auf eine Kopie setzen sie sofort zurück.
 - **Sammelstand:** eine Tafel, die je Gruppe zeigt, was noch fehlt. Bei geöffnetem Menü ziehst du sie mit der Maus.
 - **Abgleich mit dem Spiel:** Was das Spiel als gefunden meldet, wird abgehakt, auf Wunsch mit einem kurzen Ton. Die Mod nimmt nie einen Haken weg.
 - **Symbole auf der Minimap:** Das Spiel zeigt die **5, 10 oder 20 nächsten fehlenden Objekte** im Umkreis von 300 m. Das ist anfangs **ausgeschaltet**.
@@ -191,6 +193,7 @@ Nach einem Fund kann es ein paar Sekunden bis eine Minute dauern. Bleib so lange
 
 - **Der Bildschirm wird beim Öffnen der Karte schwarz:** Ein anderes Fenster liegt vor dem Spiel, etwa Discord oder eine Benachrichtigung. Ein Klick oder Alt+Tab holt das Spiel zurück. Das liegt nicht an der Mod.
 - **Eine Taste tut zwei Dinge mit [TrueKeys](https://github.com/FiveNine/truekeys):** Beide Mods benutzen `N`, `C` und `Tab`. Nimm in den Einstellungen andere Tasten, zum Beispiel `F9`, `K` und `J`.
+- **Mit ReShade** (1.38): Die Mod erkennt ReShade und kopiert ihr Bild in das Fenster, wie unter Wine, damit Menü und Symbole erscheinen. `overlay_copy=0` in der `.ini` lehnt das ab, `overlay_copy=1` erzwingt es.
 - **Linux (Proton):** Seit 1.26 sollten Karte und Menü erscheinen, bestätigt ist das noch nicht. Rückmeldungen sammelt das [Issue 8](https://github.com/dimouch-design/Leonida-Map-Tracker/issues/8).
 - **Es erscheint gar nichts:** Such in `mods\ViceHook.log` nach `Initializing LeonidaNativeMap` und prüfe den Spiel-Build. Die Mod läuft nur mit `1794606036`.
 

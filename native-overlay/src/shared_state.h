@@ -19,7 +19,6 @@ struct PlayerTelemetry {
     double wz = 0.0;
     float pedHeadingRad = 0.0f;
     float camHeadingRad = 0.0f;
-    float speedMs = 0.0f;
     bool inVehicle = false;
     bool screenFadedOut = false;
     bool idleCam = false;  // the game's idle camera: its HUD, minimap included, is hidden

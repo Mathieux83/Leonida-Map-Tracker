@@ -6,7 +6,6 @@
 #include <unordered_set>
 #include <vector>
 #include <utility>
-#include "coords.h"
 
 namespace lmap {
 
@@ -130,7 +129,6 @@ struct Config {
     double offsetWx        = 0.0;
     double offsetWy        = 0.0;
 
-    Calibration cal;
 
     void parseKeys();
     bool load(const std::filesystem::path& iniPath);

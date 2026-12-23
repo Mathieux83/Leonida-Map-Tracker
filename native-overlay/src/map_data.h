@@ -81,7 +81,6 @@ struct Marker {
 };
 
 struct Dataset {
-    static constexpr int kGridN = 64;
     MapSource source = MapSource::Gamersky;
     bool loaded = false;
     std::vector<CategoryGroup> groups;
@@ -89,12 +88,10 @@ struct Dataset {
     std::unordered_map<int, int> catIdToIndex;
     std::vector<RegionLabel> regions;
     std::vector<Marker> markers;
-    std::vector<int> grid[kGridN * kGridN];
 
     // World-space grid over marker wx/wy, built once at load. The native map
     // renders in world coordinates, so its per-frame culling queries this
-    // grid instead of scanning every marker (the tx/ty grid above serves
-    // tile-space queries).
+    // grid instead of scanning every marker.
     static constexpr double kWorldCellMeters = 512.0;
     double worldGridMinX = 0.0;
     double worldGridMinY = 0.0;
@@ -107,7 +104,6 @@ struct Dataset {
     void setAllCategories(bool enabled);
     void toggleGroup(int groupIdx);
     void recountCollected(const ProgressStore& progress);
-    void queryRect(double minTx, double minTy, double maxTx, double maxTy, std::vector<int>& outIndices) const;
     void buildWorldGrid();
     void queryWorldRect(double minWx, double minWy, double maxWx, double maxWy, std::vector<int>& outIndices) const;
 };

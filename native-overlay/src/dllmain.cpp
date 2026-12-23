@@ -344,7 +344,6 @@ void scriptLoop() {
     bool hasFade   = vh::nativeAvailable(ID_IS_SCREEN_FADED_OUT);
     const bool hasIdleCam = vh::nativeAvailable(ID_IS_CINEMATIC_IDLE_CAM_RENDERING);
     const bool hasLook = vh::nativeAvailable(ID_GET_CONTROL_NORMAL);
-    bool hasSpeed  = vh::nativeAvailable(ID_GET_ENTITY_SPEED);
     bool hasInVeh  = vh::nativeAvailable(ID_IS_PED_SITTING_IN_ANY_VEHICLE);
 
     // Collectibles the game can be asked about directly (cards, flamingos, book swaps).
@@ -636,7 +635,6 @@ void scriptLoop() {
                 tel.wz = pos.z;
                 tel.pedHeadingRad = getEntityHeading(ped);
                 tel.camHeadingRad = hasCamRot ? getGameplayCamRot(2).z : tel.pedHeadingRad;
-                tel.speedMs = hasSpeed ? getEntitySpeed(ped) : 0.0f;
                 tel.inVehicle = hasInVeh ? (isPedSittingInAnyVehicle(ped) != FALSE) : false;
             }
         }
