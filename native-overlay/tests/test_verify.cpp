@@ -128,6 +128,7 @@ int VISE_CALL getNoApi(void*, uint32_t) { return 0; }
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
+    std::setvbuf(stdout, nullptr, _IONBF, 0);  // a crash must not eat the PASS lines
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
 #ifdef LEONIDA_ASSETS_DIR
@@ -357,6 +358,89 @@ int main(int argc, char** argv) {
     }
     std::filesystem::remove(tmpIni);
     std::printf("[PASS] Config INI, ui_language & sync_delay_ms persistence (KB/M only)\n");
+
+    // 1c. Bornes (audit 2026-12-23, etape 2): JSON profond / contenu apres la racine /
+    // getInt borne, coordonnees clamp, config atoi/calibration/synchro bornes.
+    {
+        lmap::Json j;
+        const std::string deep(500, '[');
+        CHECK(!lmap::Json::parse(deep + std::string(500, ']'), j));
+        CHECK(lmap::Json::parse("[[[[1]]]]", j));
+        CHECK(!lmap::Json::parse("{} garbage", j));
+        CHECK(!lmap::Json::parse("[1,2] [3]", j));
+        CHECK(lmap::Json::parse("{\"a\":1}  \r\n\t", j) && j.getInt("a") == 1);
+        CHECK(lmap::Json::parse("{\"big\":1e30,\"neg\":-1e30,\"inf\":1e999,\"frac\":3.9}", j));
+        CHECK(j.getInt("big") == INT64_MAX);
+        CHECK(j.getInt("neg") == INT64_MIN);
+        CHECK(j.getInt("inf", 7) == 7);
+        CHECK(j.getInt("frac") == 3);
+
+        const auto extreme = std::filesystem::temp_directory_path() / "leonida_extreme_test.json";
+        {
+            std::ofstream f(extreme, std::ios::binary);
+            f << "{\"groups\":[{\"id\":1e30,\"name\":\"G\",\"categories\":[{\"id\":2,\"name\":\"C\","
+                 "\"iconRect\":[1e30,-5,1e30,48]}]}],"
+                 "\"regions\":[{\"name\":\"R\",\"tx\":1e30,\"ty\":-1e30,\"wx\":1e30,\"wy\":-1e30}],"
+                 "\"markers\":["
+                 "{\"id\":1,\"catId\":2,\"title\":\"A\",\"tx\":1e30,\"ty\":-1e30,\"wx\":1e30,\"wy\":-1e30},"
+                 "{\"id\":2,\"catId\":1e30,\"title\":\"B\",\"tx\":-1e30,\"ty\":1e30,\"wx\":-1e30,\"wy\":1e30}]}";
+        }
+        auto dsPtr = std::make_unique<lmap::Dataset>();  // its grids are ~100 KB: not on this stack
+        lmap::Dataset& ds = *dsPtr;
+        const lmap::ProgressStore noProgress;
+        CHECK(ds.loadFromJson(extreme, lmap::MapSource::Gamersky, noProgress));
+        CHECK(ds.markers.size() == 2);
+        for (const auto& m : ds.markers) {
+            CHECK(m.tx >= 0.0 && m.tx <= 1.0 && m.ty >= 0.0 && m.ty <= 1.0);
+            CHECK(std::fabs(m.wx) <= 100000.0 && std::fabs(m.wy) <= 100000.0);
+        }
+        CHECK(ds.regions.size() == 1 && ds.regions[0].tx <= 1.0 && std::fabs(ds.regions[0].wx) <= 100000.0);
+        CHECK(ds.groups[0].id == INT_MAX);
+        CHECK(ds.categories[0].iconRect.x >= 0 && ds.categories[0].iconRect.y == 0 &&
+              ds.categories[0].iconRect.w > 0 && ds.categories[0].iconRect.w <= 65535);
+        CHECK(ds.markers[1].catId == INT_MAX && ds.markers[1].catIndex == -1);
+        std::vector<int> hits;
+        ds.queryRect(-1e30, -1e30, 1e30, 1e30, hits);
+        CHECK(hits.size() == 2);
+        ds.queryWorldRect(-1e30, -1e30, 1e30, 1e30, hits);
+        CHECK(hits.size() == 2);
+        std::filesystem::remove(extreme);
+
+        const lmap::Config def;
+        {
+            std::ofstream f(tmpIni, std::ios::binary);
+            f << "sync_delay_ms=99999999999999999999\n"
+                 "minimap_delay_ms=-99999999999999999999\n"
+                 "tour_length=abc\n"
+                 "ui_scale=abc\n"
+                 "icon_scale=1e999\n"
+                 "cal_ax=1e30\ncal_bx=1e30\ncal_ay=5\ncal_by=-1e30\n"
+                 "minimap_view=-1e30 -1e30 1e30 1e30\n"
+                 "menu_key=F99999999999999999999\n";
+        }
+        lmap::Config bounded;
+        CHECK(bounded.load(tmpIni));
+        CHECK(bounded.syncDelayMs == 150);
+        CHECK(bounded.minimapDelayMs == 0);
+        CHECK(bounded.tourLength == def.tourLength);
+        CHECK(bounded.uiScale == def.uiScale);
+        CHECK(bounded.iconScale == 2.0f);
+        CHECK(bounded.cal.ax == def.cal.ax && bounded.cal.bx == def.cal.bx);
+        CHECK(bounded.cal.ay == def.cal.ay && bounded.cal.by == def.cal.by);
+        CHECK(bounded.minimapViewX0 == def.minimapViewX0 && bounded.minimapViewX1 == def.minimapViewX1);
+        CHECK(bounded.menuKey == 'N');
+        CHECK(lmap::Config::parseKeyName("0x100000000", 'N') == 'N');
+        {
+            std::ofstream f(tmpIni, std::ios::binary);
+            f << "cal_ax=3.1e-05\ncal_bx=0.62\ncal_ay=-3.1e-05\ncal_by=0.53\nsync_delay_ms=55\n";
+        }
+        lmap::Config calibrated;
+        CHECK(calibrated.load(tmpIni));
+        CHECK(std::fabs(calibrated.cal.ax - 3.1e-05) < 1e-12 && std::fabs(calibrated.cal.bx - 0.62) < 1e-12);
+        CHECK(calibrated.syncDelayMs == 55);
+        std::filesystem::remove(tmpIni);
+    }
+    std::printf("[PASS] Bornes JSON/coordonnees/config (audit etape 2)\n");
 
     // 1b. Language files: parsing, fallback on the built-in English, format checks
     {
