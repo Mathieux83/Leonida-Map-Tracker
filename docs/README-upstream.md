@@ -105,6 +105,6 @@ python scripts/sync_map_data.py --zoom 12
 
 ## License & Verification / 许可与平台验证
 
-Released under the [MIT License](LICENSE). Feel free to fork, modify, and redistribute freely.
+Released under the [MIT License](../LICENSE). Feel free to fork, modify, and redistribute freely.
 
 portwatch-verify-hgnx9vrvyuwu

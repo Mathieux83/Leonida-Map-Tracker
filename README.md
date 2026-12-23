@@ -527,17 +527,6 @@ Allow a few seconds to a minute after a pickup, and stay close: proximity tickin
 
 On another build, the map display, the game sync and the blips switch themselves off. Tested on one machine only.
 
-### Compatibility
-
-| | |
-|---|---|
-| Game | build `1794606036` (Xbox Series 1.0.2.1) only |
-| Environment | VODKA with ViceHook 0.10.0 or 0.3.3 (tested). Other ports with this build and ViceHook should work, [tell us if they do](https://github.com/dimouch-design/Leonida-Map-Tracker/issues) |
-| Controls | keyboard and mouse; controller to browse the map |
-| Other mods | used with Kerosene and Dispatch Life, no conflict seen; keys shared with TrueKeys (see above) |
-
-On another build, the map display, the game sync and the blips switch themselves off. Tested on one machine only.
-
 ### Privacy and safety
 
 **Internet**: only if you agree to be told about new versions (asked by the setup guide, `update_check` setting). The mod then visits its GitHub page once per launch; it sends nothing about you or your game, though GitHub sees your IP address, as any site does. It downloads and installs nothing. Otherwise it connects to nothing. It reads the game's memory without changing it, adds and removes its own map blips, and asks the game read-only questions to know what is found. It opens no network port and only writes inside its own `LeonidaMap` folder.
