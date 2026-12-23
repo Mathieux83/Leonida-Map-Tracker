@@ -572,12 +572,6 @@ void OverlayWindow::threadMain() {
         vh::log("TrueKeys is installed, keys used by both mods: %s", shared.empty() ? "none" : shared.c_str());
         if (!m_state.cfg.trueKeysTold) trueKeysShared = shared;
     }
-    std::string trueKeysShared;  // still to be told, once per installation
-    if (trueKeysIn(possibleGameDirs())) {
-        const std::string shared = keysSharedWithTrueKeys(m_state.cfg);
-        vh::log("TrueKeys is installed, keys used by both mods: %s", shared.empty() ? "none" : shared.c_str());
-        if (!m_state.cfg.trueKeysTold) trueKeysShared = shared;
-    }
     m_input.setCallbacks([this](bool open) { setMenuMode(open); });
 
     const auto stopping = [this] {
