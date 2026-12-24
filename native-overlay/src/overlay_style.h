@@ -25,11 +25,15 @@ inline void applyOverlayStyle(HWND hwnd, bool menuOpen, bool copied = false) {
 // Whether `upper` is above `lower` in the desktop's order of windows. The overlay is "always on top", but so
 // is a game that puts itself there when it takes the focus back: the last one to do it wins (#24).
 inline bool windowAbove(HWND upper, HWND lower) {
+#ifndef _WIN32
+    return true;  // PengVIn (Linux): the mod draws in the launcher's own window, there is no order to lose
+#else
     int steps = 0;
     for (HWND h = GetWindow(lower, GW_HWNDPREV); h && steps < 4096; h = GetWindow(h, GW_HWNDPREV), ++steps) {
         if (h == upper) return true;
     }
     return false;
+#endif
 }
 
 }  // namespace lmap
