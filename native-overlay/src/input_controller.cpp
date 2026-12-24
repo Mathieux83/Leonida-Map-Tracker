@@ -1235,7 +1235,7 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
 
         // The controller: a button held on the card's marker (issue 19)
         bool padThere = false;
-        const uint32_t buttons = m_mapPadReader.read(padThere);
+        const uint32_t buttons = m_mapPadReader.read(padThere, st.cfg.playstationHid);
         if (mouseMoved) st.mapPadInUse = false;
         else if (buttons != 0 || m_padSelector) st.mapPadInUse = true;
         const MapPadAction act = m_mapPadHold.update(buttons, st.cfg.mapPadCollect, st.cfg.mapPadTeleport,

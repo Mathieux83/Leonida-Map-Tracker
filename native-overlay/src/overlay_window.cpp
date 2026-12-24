@@ -85,6 +85,10 @@ void OverlayWindow::start(HINSTANCE hInst, const std::filesystem::path& baseDir,
     m_state.baseDir = baseDir;
     m_state.iniPath = baseDir / "LeonidaNativeMap.ini";
     m_state.cfg.load(m_state.iniPath);
+#ifdef _WIN32
+    if (!m_state.cfg.playstationHid)
+        vh::log("Map pad: playstation_hid=0, skipping direct HID scan, ViceHook and XInput enabled");
+#endif
     m_state.cfg.resolveLanguage(m_state.langDir());
     m_state.texts.load(m_state.langDir(), m_state.cfg.uiLanguage);
 

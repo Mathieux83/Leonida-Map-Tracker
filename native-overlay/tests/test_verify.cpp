@@ -1756,6 +1756,15 @@ int main(int argc, char** argv) {
         { std::ofstream f(tmpIni); f << "pad_menu_combo=nowhere\n"; }
         lmap::Config pw;
         CHECK(pw.load(tmpIni) && pw.padMenu && pw.padMenuCombo == 0);
+        CHECK(pw.playstationHid);  // older files keep direct PlayStation input
+        { std::ofstream f(tmpIni); f << "[overlay]\nplaystation_hid=0\npad_menu=1\n"; }
+        lmap::Config noHid;
+        CHECK(noHid.load(tmpIni) && !noHid.playstationHid && noHid.padMenu);
+        CHECK(noHid.save(tmpIni));
+        lmap::Config savedHid;
+        CHECK(savedHid.load(tmpIni) && !savedHid.playstationHid && savedHid.padMenu);
+        { std::ofstream f(tmpIni); f << "[overlay]\nplaystation_hid=1\npad_menu=0\n"; }
+        CHECK(savedHid.load(tmpIni) && savedHid.playstationHid && !savedHid.padMenu);
     }
     std::printf("[PASS] Controller menu lines: route and tour of a category, categories in turn, found, the .ini\n");
     {
