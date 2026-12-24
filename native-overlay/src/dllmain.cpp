@@ -16,6 +16,8 @@
 #include "vise_icons.h"
 #include "game_build.h"
 #include "game_sync.h"
+#include "gps_route.h"
+#include "blip_text.h"
 #include "overlay_window.h"
 #include "pad_menu.h"
 #include "shared_state.h"
@@ -296,6 +298,30 @@ ActiveTeleport g_teleport;
 std::vector<LiveBlip> g_blips;
 std::vector<int> g_catalogBlips;
 lmap::ViseMapIcons g_viseIcons;  // the mod's icons on those blips, under VISE only
+lmap::GpsRoute g_gpsRoute;       // the mod's own route, under VISE 0.9.8+ only
+
+// The game's calls of the mod's own route (gps_route.h)
+lmap::GpsRouteOps gpsRouteOps() {
+    lmap::GpsRouteOps ops;
+    ops.addBlip = [](double x, double y, double z) {
+        const vh::Vector3 pos{static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
+        const int blip = vh::invoke<int>(vh::natives::ID_BLIP_ADD_FOR_COORDS, static_cast<uint64_t>(lmap::kGpsRouteBlipStyle), pos);
+        if (blip != 0 && vh::nativeAvailable(lmap::ID_BLIP_ADD_MODIFIER)) {
+            vh::invoke<int>(lmap::ID_BLIP_ADD_MODIFIER, static_cast<uint64_t>(static_cast<uint32_t>(blip)),
+                            static_cast<uint64_t>(lmap::kGpsRouteKeepDistance));
+        }
+        return blip;
+    };
+    ops.blipExists = [](int blip) { return blipExists(blip); };
+    ops.removeBlip = [](int blip) { removeBlip(blip); };
+    ops.start = [](int slot, int blip) {
+        return vh::invoke<int>(lmap::ID_VISE_START_GPS_ROUTE_TO_BLIP, static_cast<uint64_t>(static_cast<uint32_t>(slot)),
+                               static_cast<uint64_t>(lmap::kGpsRouteColour), static_cast<uint64_t>(0),
+                               static_cast<uint64_t>(static_cast<uint32_t>(blip))) != 0;
+    };
+    ops.stop = [](int slot) { vh::invoke<void>(lmap::ID_STOP_ROUTE_IN_GPS_SLOT, static_cast<uint64_t>(static_cast<uint32_t>(slot))); };
+    return ops;
+}
 
 // On the script thread, waits for nothing: before ViceHook unloads the plugin, or when another copy takes over.
 void leaveGame() {
@@ -304,6 +330,7 @@ void leaveGame() {
         holdAt(g_teleport, g_teleport.origin);
         releaseTeleport(g_teleport);
     }
+    g_gpsRoute.clear(gpsRouteOps());
     for (auto& b : g_blips) removeLiveBlip(b);
     for (const int handle : g_catalogBlips) if (blipExists(handle)) removeBlip(handle);
     g_blips.clear();
@@ -429,7 +456,8 @@ void scriptLoop() {
         char kind = 't';
         lmap::GameStat stat;
         bool reported = false;
-        lmap::CounterRise counter;  // kinds x and y only
+        lmap::CounterRise counter;  // kinds x, y and u only
+        uint32_t counterLogged = 0xFFFFFFFFu;  // kind u: the count last written to the log
     };
     std::vector<StatItem> statItems;
     {
@@ -539,6 +567,9 @@ void scriptLoop() {
     ULONGLONG catalogEndMs = 0;
     const bool hasBlipSprite = vh::nativeAvailable(ID_SET_BLIP_SPRITE);
     const bool hasBlipLabel = vh::nativeAvailable(ID_SET_BLIP_LABEL_KEY);
+    // The marker's own name on the game's card (blip_text.h), on the known build only: the game calls back into the mod
+    const bool hasBlipText = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(lmap::ID_BLIP_SET_TEXT);
+    bool blipTextLogged = false;
     const bool hasBlips = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(ID_BLIP_ADD_FOR_COORDS) &&
                           vh::nativeAvailable(ID_REMOVE_BLIP) && vh::nativeAvailable(ID_DOES_BLIP_EXIST);
     vh::log("Minimap blips: game natives %s", hasBlips ? "available" : "not available on this build");
@@ -550,6 +581,13 @@ void scriptLoop() {
                           vh::nativeAvailable(ID_SET_WAYPOINT_OFF) && vh::nativeAvailable(ID_IS_WAYPOINT_ACTIVE) &&
                           vh::nativeAvailable(ID_GET_WAYPOINT_COORDS);
     g_bridge.routesAvailable.store(hasRoute, std::memory_order_release);
+    // The mod's own route beside the player's destination: VISE 0.9.8 or newer offers it (gps_route.h)
+    bool hasGpsRoute = hasRoute && hasBlips && vh::nativeAvailable(lmap::ID_VISE_START_GPS_ROUTE_TO_BLIP) &&
+                       vh::nativeAvailable(lmap::ID_STOP_ROUTE_IN_GPS_SLOT);
+    vh::log("Route: %s", !hasRoute ? "not available on this build"
+                         : hasGpsRoute ? "the mod's own GPS route (VISE), beside the player's destination"
+                                       : "the player's destination");
+    const lmap::GpsRouteOps routeOps = gpsRouteOps();
     // The controller menu while playing (pad_menu.h): the button natives, on the known build only
     const bool hasPadMenu = lmap::padMenuNativesPresent(g_bridge.gameVersion);
     const bool hasPadFiring = hasPadMenu && lmap::padFiringNativesPresent();
@@ -641,11 +679,25 @@ void scriptLoop() {
         // Routes: the game's destination, asked for by the overlay and read back for it
         if (hasRoute) {
             lmap::RouteRequest route;
+            const int routeSlot = g_bridge.routeSlot.load(std::memory_order_relaxed);
             if (g_bridge.takeRoute(route)) {
-                if (route.clear) {
+                const double routeZ = tel.valid ? tel.wz : 0.0;
+                if (g_gpsRoute.active() && (route.clear || !lmap::gpsRouteSlotValid(routeSlot))) {
+                    g_gpsRoute.clear(routeOps);
+                    vh::log("Route: the mod's own route cleared");
+                    if (!route.clear) setNewWaypointAtCoord(static_cast<float>(route.wx), static_cast<float>(route.wy),
+                                                            static_cast<float>(routeZ));
+                } else if (route.clear) {
                     setWaypointOff();
                     vh::log("Route: cleared");
+                } else if (hasGpsRoute && lmap::gpsRouteSlotValid(routeSlot) &&
+                           g_gpsRoute.set(routeOps, routeSlot, route.wx, route.wy, routeZ)) {
+                    vh::log("Route: the mod's own route to (%.0f, %.0f) in GPS slot %d", route.wx, route.wy, routeSlot);
                 } else {
+                    if (hasGpsRoute && lmap::gpsRouteSlotValid(routeSlot)) {
+                        hasGpsRoute = false;  // refused once: the player's destination for this session
+                        vh::log("Route: the game refused the mod's own route, the player's destination instead");
+                    }
                     setNewWaypointAtCoord(static_cast<float>(route.wx), static_cast<float>(route.wy),
                                           static_cast<float>(tel.valid ? tel.wz : 0.0));
                     vh::log("Route: destination set at (%.0f, %.0f), the game has one: %d", route.wx, route.wy,
@@ -653,11 +705,18 @@ void scriptLoop() {
                 }
             }
             if (ticks % 10 == 0) {
-                waypointActive = isWaypointActive() != FALSE;
-                if (waypointActive) {
-                    const vh::Vector3 w = getWaypointCoords();
-                    waypointWx = w.x;
-                    waypointWy = w.y;
+                g_gpsRoute.poll(routeOps);
+                if (g_gpsRoute.active()) {  // the mod's own route: the player's destination is not the mod's business
+                    waypointActive = true;
+                    waypointWx = g_gpsRoute.wx();
+                    waypointWy = g_gpsRoute.wy();
+                } else {
+                    waypointActive = isWaypointActive() != FALSE;
+                    if (waypointActive) {
+                        const vh::Vector3 w = getWaypointCoords();
+                        waypointWx = w.x;
+                        waypointWy = w.y;
+                    }
                 }
             }
             tel.waypointActive = waypointActive;
@@ -699,6 +758,7 @@ void scriptLoop() {
             for (auto& item : statItems) {
                 item.reported = false;
                 item.counter = lmap::CounterRise{};
+                item.counterLogged = 0xFFFFFFFFu;
             }
             recentPath.clear();
         };
@@ -876,7 +936,21 @@ void scriptLoop() {
                                                       reinterpret_cast<uint64_t>(statId),
                                                       reinterpret_cast<uint64_t>(&value)) != 0;
                 if (lmap::isCounterKind(item.kind)) {  // never settled: every rise is a find, where the player was just before
-                    if (answered && item.counter.next(static_cast<uint32_t>(value & 0xFFFFFFFFull)) && tel.valid) {
+                    uint32_t count = static_cast<uint32_t>(value & 0xFFFFFFFFull);
+                    bool counted = answered;
+                    if (counted && item.stat.lessQualifier != 0) {  // read in the same tick: the two always fit together
+                        alignas(16) uint64_t lessValue = 0;
+                        lmap::makeStatId(item.stat.base, item.stat.lessQualifier, item.stat.owner, statId);
+                        counted = vh::invoke<int>(ID_STAT_ID_GET_INT, reinterpret_cast<uint64_t>(statId),
+                                                  reinterpret_cast<uint64_t>(&lessValue)) != 0 &&
+                                  lmap::counterDifference(count, static_cast<uint32_t>(lessValue & 0xFFFFFFFFull), count);
+                        if (counted && count != item.counterLogged) {
+                            item.counterLogged = count;
+                            vh::log("Game sync: %u standout vehicles in the game's compendium (%s)", count,
+                                    statBaselineDone ? "one more" : "at load: those are not placed");
+                        }
+                    }
+                    if (counted && item.counter.next(count) && tel.valid) {
                         const size_t keep = std::min<size_t>(recentPath.size(), lmap::counterReach(item.kind).seconds);
                         std::vector<std::pair<double, double>> lastPoints(recentPath.end() - keep, recentPath.end());
                         lastPoints.emplace_back(tel.wx, tel.wy);
@@ -1197,6 +1271,14 @@ void scriptLoop() {
                     vh::invoke<void>(ID_SET_BLIP_LABEL_KEY, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
                                      static_cast<uint64_t>(target.label));
                 }
+                if (exists && hasBlipText && !target.name.empty()) {
+                    lmap::BlipText text(target.name);
+                    vh::invoke<void>(lmap::ID_BLIP_SET_TEXT, static_cast<uint64_t>(static_cast<uint32_t>(handle)), text.object());
+                    if (!blipTextLogged) {
+                        blipTextLogged = true;
+                        vh::log("Minimap blips: the game's card shows the markers' names (\"%s\")", target.name.c_str());
+                    }
+                }
                 if (blipLogged[ownStyle ? -2 : target.rule]++ < 2) {
                     vh::log("Minimap blips: rule %d blip at (%.0f, %.0f, %.0f) -> handle=%d exists=%d style=%08X sprite=%08X label=%08X%s%s",
                             target.rule, pos.x, pos.y, pos.z, handle, exists ? 1 : 0, style, setSprite ? target.sprite : 0u,
@@ -1212,6 +1294,7 @@ void scriptLoop() {
             }
         }
 
+        g_bridge.liveBlips.store(static_cast<int>(blips.size()), std::memory_order_relaxed);
         vh::wait(0);
     }
 

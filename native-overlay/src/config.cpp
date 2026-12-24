@@ -299,6 +299,8 @@ bool Config::load(const std::filesystem::path& iniPath) {
             minimapIconScale = parseFloatClamped(v, 0.4f, 2.0f, minimapIconScale);
         } else if (k == "route_next") {
             routeNext = parseBool(v, true);
+        } else if (k == "route_slot") {
+            routeSlot = parseIntClamped(v, 0, 255, routeSlot);
         } else if (k == "tour_length") {
             tourLength = parseIntClamped(v, 5, 20, tourLength);
         } else if (k == "pad_menu") {
@@ -313,6 +315,8 @@ bool Config::load(const std::filesystem::path& iniPath) {
             showDistricts = parseBool(v, true);
         } else if (k == "search_circle") {
             searchCircleM = parseIntClamped(v, 0, 500, searchCircleM);
+        } else if (k == "blip_names") {
+            blipNames = parseBool(v, true);
         } else if (k == "vise_icons") {
             viseIcons = parseBool(v, true);
         } else if (k == "minimap_blips") {
@@ -474,8 +478,10 @@ bool Config::save(const std::filesystem::path& iniPath) const {
     f << "minimap_view=" << minimapViewX0 << " " << minimapViewY0 << " " << minimapViewX1 << " " << minimapViewY1 << "\n";
     f << "minimap_anchor=" << minimapAnchorX << " " << minimapAnchorY << "\n";
     f << "minimap_sway=" << minimapSwayX << " " << minimapSwayY << "\n";
+    if (!blipNames) f << "blip_names=0\n";
     if (!viseIcons) f << "vise_icons=0\n";
     if (!routeNext) f << "route_next=0\n";
+    if (routeSlot != 2) f << "route_slot=" << routeSlot << "\n";
     if (tourLength != 10) f << "tour_length=" << tourLength << "\n";
     f << "pad_menu=" << (padMenu ? 1 : 0) << "\n";
     f << "pad_menu_combo=" << padComboName(padMenuCombo) << "\n";
