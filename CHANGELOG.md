@@ -2,7 +2,7 @@
 
 Le numéro apparaît dans `mods\ViceHook.log` à la ligne `Initializing LeonidaNativeMap v…`. Jusqu'à la `1.0.0-fr.14`, il reprenait celui du projet d'origine suivi de `-fr.N` ; depuis, les versions sont numérotées `1.1`, `1.2`, `1.3`…
 
-## À venir (après la 1.39)
+## 1.40 — 24 décembre 2026
 
 - **Repères de la mini-carte en double ou qui restaient** (avec VISE). Le jeu pouvait répondre qu'un repère du mod n'existait plus alors qu'il était toujours là : le mod l'oubliait, en posait un second, et l'ancien restait. Le mod reconnaît maintenant ses repères à leur position et réessaie de les retirer plus tard. Par [BJ-Hawk](https://github.com/BJ-Hawk) (#25).
 - **Manettes PlayStation : lecture directe désactivable.** `playstation_hid=0` dans le `.ini` coupe la lecture directe des manettes PlayStation sur la carte, qui pouvait bloquer la carte avec une manette virtuelle. Les manettes passent alors par ViceHook et XInput. Par BJ-Hawk (#25).
