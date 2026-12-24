@@ -5,7 +5,6 @@
 #include "map_pad.h"
 #include "safe_file.h"
 #include <algorithm>
-#include <cerrno>
 #include <cctype>
 #include <cstdlib>
 #include <cmath>
@@ -32,7 +31,6 @@ std::string toLower(std::string s) {
 // atoi/atof overflow is undefined and garbage silently reads as 0: parse strictly,
 // keep the current value when the text is not a number, clamp what is.
 int parseIntClamped(const std::string& v, int lo, int hi, int fallback) {
-    errno = 0;
     char* end = nullptr;
     const long n = std::strtol(v.c_str(), &end, 10);
     if (end == v.c_str() || *end != '\0') return fallback;

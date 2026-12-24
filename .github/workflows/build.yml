@@ -7,11 +7,13 @@ on:
     paths:
       - "native-overlay/**"
       - "assets/**"
+      - "CMakeLists.txt"
       - ".github/workflows/build.yml"
   push:
     paths:
       - "native-overlay/**"
       - "assets/**"
+      - "CMakeLists.txt"
       - ".github/workflows/build.yml"
   workflow_dispatch:
 
@@ -45,6 +47,14 @@ jobs:
           leonida_native_verify.exe ..\assets || exit /b 1
           leonida_no_graphics_verify.exe ..\assets || exit /b 1
 
+      # The CMake build (CMakeLists.txt) must keep working too: configure, build, ctest
+      - name: CMake build and tests
+        shell: cmd
+        run: |
+          cmake -S . -B build-cmake -A x64 || exit /b 1
+          cmake --build build-cmake --config Release || exit /b 1
+          ctest --test-dir build-cmake -C Release --output-on-failure || exit /b 1
+
       # Not for a pull request: a binary nobody has reviewed is not offered from the official repository
       - name: Keep the built mod
         if: github.event_name != 'pull_request'
@@ -71,7 +81,7 @@ jobs:
       # As PengVIn's launcher builds it from a link to native-overlay/leonida-map-tracker (Mods > Browse > Sources): cargo,
       # then the folder laid out as it installs it, then the same smoke test on that
       - name: Build with cargo, as the launcher does
-        run: cargo build --release --manifest-path native-overlay/leonida-map-tracker/Cargo.toml --target-dir "$RUNNER_TEMP/target"
+        run: cargo build --locked --release --manifest-path native-overlay/leonida-map-tracker/Cargo.toml --target-dir "$RUNNER_TEMP/target"
 
       - name: Lay it out as the launcher does
         run: native-overlay/leonida-map-tracker/tests/stage_like_launcher.sh "$RUNNER_TEMP/target/release/libleonida_map_tracker.so" "$RUNNER_TEMP/launcher-mod"

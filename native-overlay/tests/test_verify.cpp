@@ -2345,6 +2345,15 @@ int main(int argc, char** argv) {
                     if (fr) CHECK(c.wnameLocal == lmap::MapDataStore::utf8ToWide(fr->str));
                 }
                 CHECK(names > 0);
+                // Deletions since 1.4 are failures too: every snapshot id/name must still exist
+                // (markers, groups and categories added since 1.4, skipped above, stay allowed)
+                std::set<std::string> markerIds, groupNames, categoryNames;
+                for (const auto& marker : st.data.mapgenie.markers) markerIds.insert(std::to_string(marker.id));
+                for (const auto& g : st.data.mapgenie.groups) groupNames.insert(g.name);
+                for (const auto& c : st.data.mapgenie.categories) categoryNames.insert(c.name);
+                for (const auto& entry : snapMarkers) CHECK(markerIds.count(entry.first) == 1);
+                for (const auto& entry : snapshot.get("groups")->obj) CHECK(groupNames.count(entry.first) == 1);
+                for (const auto& entry : snapshot.get("categories")->obj) CHECK(categoryNames.count(entry.first) == 1);
             }
         }
         // English: no file, the data's own text; switching back gives the same French again
