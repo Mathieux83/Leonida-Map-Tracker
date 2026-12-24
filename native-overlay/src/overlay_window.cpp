@@ -431,7 +431,7 @@ void OverlayWindow::releaseGraphics() {
     m_d3dDevice.Reset();
 }
 
-void OverlayWindow::setMenuMode(bool open) {
+void OverlayWindow::setMenuMode(bool open, bool refocusGame) {
     if (m_state.menuOpen == open) return;
     if (open && !graphicsReady()) {  // an unseen menu would keep the keyboard
         if (!m_graphicsSeen) vh::notify(MapDataStore::wideToUtf8(m_state.texts.text("game.no_graphics")));
@@ -457,7 +457,7 @@ void OverlayWindow::setMenuMode(bool open) {
     } else {
         SetWindowPos(m_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        if (m_gameHwnd && IsWindow(m_gameHwnd)) {
+        if (refocusGame && m_gameHwnd && IsWindow(m_gameHwnd)) {
             SetForegroundWindow(m_gameHwnd);
         }
     }
@@ -472,8 +472,10 @@ void OverlayWindow::syncToGameWindow() {
     if (fg) GetWindowThreadProcessId(fg, &fgPid);
     bool ourProcActive = (fgPid == GetCurrentProcessId()) && !IsIconic(m_gameHwnd);
 
+    // Another program has the focus: close the menu without taking the focus back, or its keyboard block
+    // and the hidden menu would stay behind the game when the player comes back.
     if (!ourProcActive && m_state.menuOpen) {
-        setMenuMode(false);
+        setMenuMode(false, false);
     }
 
     bool needDraw = m_state.nativeMap.active || m_state.menuOpen || m_state.minimapSnap.active ||

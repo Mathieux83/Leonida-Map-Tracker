@@ -43,10 +43,21 @@ std::filesystem::path resolvePluginDataDir(HMODULE mod) {
     return modPath.parent_path() / "LeonidaMap";
 }
 
+// ViceHook's keyboard hook sees keys from every program: only when one of the game process's own windows
+// (the game or the overlay menu) has the focus may a hotkey act.
+bool ourWindowHasFocus() {
+    HWND fg = GetForegroundWindow();
+    if (!fg || IsIconic(fg)) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(fg, &pid);
+    return pid == GetCurrentProcessId();
+}
+
 void onViceHookKey(DWORD key, WORD /*repeats*/, BYTE /*scanCode*/, BOOL /*isExtended*/,
                    BOOL /*isWithAlt*/, BOOL wasDownBefore, BOOL isUpNow) {
     if (isUpNow || wasDownBefore || g_bridge.shutdownRequested.load(std::memory_order_relaxed)) return;
     if (g_bridge.typingText.load(std::memory_order_acquire)) return;
+    if (!ourWindowHasFocus()) return;
     const auto& cfg = g_overlay.config();
     if (cfg.menuKey != 0 && key == cfg.menuKey) {
         g_bridge.toggleMenuRequested.store(true, std::memory_order_release);
