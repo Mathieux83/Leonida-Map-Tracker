@@ -37,6 +37,8 @@
 #include "../src/overlay_style.h"
 #include "../src/reshade.h"
 #include "../src/pin_sprites.h"
+#include "../src/blip_text.h"
+#include "../src/gps_route.h"
 #include "../src/redraw_gate.h"
 #include "../src/safe_file.h"
 #include "../src/single_instance.h"
@@ -1376,6 +1378,76 @@ int main(int argc, char** argv) {
         CHECK(rc.save(tmpIni));
         lmap::Config rr;
         CHECK(rr.load(tmpIni) && rr.routeKey == 'Y' && !rr.routeNext);
+        // route_slot: 2 unless asked, 0 is the player's destination
+        CHECK(rc.routeSlot == lmap::kGpsRouteDefaultSlot && rr.routeSlot == 2);
+        rc.routeSlot = 0;
+        CHECK(rc.save(tmpIni) && rr.load(tmpIni) && rr.routeSlot == 0);
+        // The mod's own GPS route (gps_route.h): the game's calls in their order
+        {
+            std::string calls;
+            int nextBlip = 7;
+            bool blipsLive = true, startOk = true;
+            lmap::GpsRouteOps ops;
+            ops.addBlip = [&](double, double, double) { calls += 'a'; return nextBlip; };
+            ops.blipExists = [&](int b) { return blipsLive && b != 0; };
+            ops.removeBlip = [&](int) { calls += 'r'; };
+            ops.start = [&](int slot, int blip) { calls += 's'; return startOk && slot == 2 && blip == nextBlip; };
+            ops.stop = [&](int) { calls += 'x'; };
+            lmap::GpsRoute gr;
+            CHECK(!gr.active());
+            gr.clear(ops);
+            gr.poll(ops);
+            CHECK(calls.empty());
+            CHECK(gr.set(ops, 2, 10.0, 20.0, 3.0) && gr.active() && gr.wx() == 10.0 && gr.wy() == 20.0 && calls == "as");
+            nextBlip = 8;  // another target: the route before goes first, its route then its blip
+            calls.clear();
+            CHECK(gr.set(ops, 2, 30.0, 40.0, 3.0) && gr.wx() == 30.0 && calls == "xras");
+            calls.clear();
+            gr.clear(ops);
+            CHECK(!gr.active() && calls == "xr");
+            // Refused by VISE: the blip is taken back, nothing is left on
+            startOk = false;
+            calls.clear();
+            CHECK(!gr.set(ops, 2, 1.0, 2.0, 3.0) && !gr.active() && calls == "asr");
+            // Slots 0 (the player's) and past 255 are never the mod's
+            calls.clear();
+            CHECK(!gr.set(ops, 0, 1.0, 2.0, 3.0) && !gr.set(ops, 256, 1.0, 2.0, 3.0) && calls.empty());
+            // The game dropped the blip (another save): the route is over, the blip is not removed twice
+            startOk = true;
+            CHECK(gr.set(ops, 2, 1.0, 2.0, 3.0));
+            blipsLive = false;
+            calls.clear();
+            gr.poll(ops);
+            CHECK(!gr.active() && calls == "x");
+        }
+        // The marker's name on the game's card (blip_text.h): no markup, no control characters, not too long
+        {
+            CHECK(lmap::blipTextFor("Montre \xE2\x80\x93 Or") == "Montre \xE2\x80\x93 Or");
+            CHECK(lmap::blipTextFor("  <b>Badge</b> ~r~Bronze\n ") == "bBadge/b rBronze");
+            CHECK(lmap::blipTextFor("a\tb") == "a b" && lmap::blipTextFor("~<>\x01").empty() && lmap::blipTextFor("").empty());
+            CHECK(lmap::blipTextFor("\xC3\xA9t\xC3") == "\xC3\xA9t");  // a cut character is left out
+            const std::string longName(100, 'x');
+            CHECK(lmap::blipTextFor(longName).size() == lmap::kBlipTextMaxChars);
+            std::string accents;
+            for (int i = 0; i < 60; ++i) accents += "\xC3\xA9";
+            CHECK(lmap::blipTextFor(accents).size() == 2 * lmap::kBlipTextMaxChars);  // whole characters only
+            // The object the game reads: at +0x18 the provider, whose fourth method gives the words
+            const std::string words = "Badge";
+            lmap::BlipText text(words);
+            const uint64_t* object = reinterpret_cast<const uint64_t*>(text.object());
+            CHECK(object[0] == 0 && object[1] == 0 && object[2] == 0 && object[3] != 0);
+            struct Seen { const void* const* methods; const char* text; };
+            const Seen* seen = reinterpret_cast<const Seen*>(object[3]);
+            CHECK(seen->methods[0] == nullptr && seen->methods[3] != nullptr && seen->text == words.c_str());
+            CHECK(std::string(text.provide()) == "Badge");
+        }
+        {
+            lmap::Config bc;
+            CHECK(bc.blipNames);
+            bc.blipNames = false;
+            lmap::Config br;
+            CHECK(bc.save(tmpIni) && br.load(tmpIni) && !br.blipNames);
+        }
     }
     std::printf("[PASS] Routes: the nearest one left, the next of its category once found, the player's own destination respected\n");
     {
@@ -2609,7 +2681,7 @@ int main(int argc, char** argv) {
                 CHECK(lmap::gameStatOf(*items.find(0xCBAC4A98u), stat) && stat.base == lmap::joaat("robbed") && stat.done(1));
                 for (const auto& item : items.items()) {
                     const bool read = lmap::gameStatOf(item, stat);
-                    CHECK(read == (std::string("tjmrqdhavxy").find(item.kind) != std::string::npos));
+                    CHECK(read == (std::string("tjmrqdhavxyu").find(item.kind) != std::string::npos));
                     if (item.kind == 'm') CHECK(stat.isBool && stat.base == 0xA74BEE3Du && stat.done(1) && !stat.done(0));
                 }
                 std::printf("[PASS] Activities: 42 drone routes, 13 race challenges, 12 shooting ranges\n");
@@ -2712,6 +2784,64 @@ int main(int argc, char** argv) {
                 labs.resolve(items, {lab->hash}, placed);
                 CHECK(placed.empty());
                 std::printf("[PASS] Labs: optional tasks counter, only right at a lab\n");
+            }
+            // Standout vehicles (1.39, kind u): the game's compendium counts every vehicle met and the base models among
+            // them (stats studied.vehicles and studied.<2b12592f>, Save Garage); the rest are the standout vehicles.
+            // Each rise ticks the nearest unticked one around the player
+            {
+                const lmap::GameItem* standout = items.find(lmap::joaat("vehicles"));
+                CHECK(standout != nullptr && standout->kind == 'u' && lmap::isCounterKind('u') && lmap::countsEachPlaceOnce('u') &&
+                      !lmap::countsEachPlaceOnce('x') && !lmap::countsEachPlaceOnce('y'));
+                const auto* pool = items.pool(standout->progressKey);
+                CHECK(pool != nullptr && pool->size() == 237);
+                lmap::GameStat stat;
+                CHECK(lmap::gameStatOf(*standout, stat) && stat.base == lmap::joaat("studied") && !stat.isBool &&
+                      stat.qualifier == lmap::joaat("vehicles") && stat.lessQualifier == 0x2B12592Fu &&
+                      stat.owner == lmap::joaat("story000"));
+                lmap::GameStat atmStat;
+                CHECK(lmap::gameStatOf(*items.find(lmap::joaat("atmrobberylocations")), atmStat) && atmStat.lessQualifier == 0);
+                // A base model met raises both statistics: no find. A standout vehicle raises the first one only
+                uint32_t count = 0;
+                lmap::CounterRise rise;
+                CHECK(lmap::counterDifference(163, 152, count) && count == 11 && !rise.next(count));
+                CHECK(lmap::counterDifference(164, 153, count) && !rise.next(count));
+                CHECK(lmap::counterDifference(165, 153, count) && rise.next(count));
+                CHECK(lmap::counterDifference(167, 154, count) && rise.next(count));  // met with its own base model
+                CHECK(!lmap::counterDifference(3, 4, count));
+                // Never from the count alone: the vehicles met before the mod have no place
+                std::vector<std::string> placed;
+                lmap::GameSyncResolver standouts;
+                standouts.resolve(items, {standout->hash}, placed);
+                CHECK(placed.empty());
+                // The BMX of Little Cuba (Pedal Power #06), scanned on 23 December 2026 at its marker
+                const std::vector<std::string> pair = {"mg:1109665", "mg:1109678", "mg:1109679"};
+                std::vector<bool> had;
+                for (const auto& key : pair) {
+                    had.push_back(st.data.progress.isCollected(key));
+                    st.data.progress.collected.erase(key);
+                }
+                st.data.mapgenie.recountCollected(st.data.progress);
+                double bmxDist = 0.0;
+                CHECK(st.data.nearestUncollectedKey(*pool, -1292.0, 451.0, 60.0, &bmxDist) == "mg:1109665" && bmxDist < 10.0);
+                CHECK(st.data.nearestUncollectedKey(*pool, -1292.0, 951.0, 60.0).empty());
+                // Two vehicles parked 5 m apart: the second rise takes the other one
+                const lmap::Marker* growler = nullptr;
+                for (const auto& m : st.data.mapgenie.markers) {
+                    if (m.progressKey == "mg:1109678") growler = &m;
+                }
+                CHECK(growler != nullptr);
+                if (growler) {
+                    CHECK(st.data.nearestUncollectedKey(*pool, growler->wx, growler->wy, 60.0) == "mg:1109678");
+                    st.data.progress.collected.insert("mg:1109678");
+                    st.data.mapgenie.recountCollected(st.data.progress);
+                    CHECK(st.data.nearestUncollectedKey(*pool, growler->wx, growler->wy, 60.0) == "mg:1109679");
+                }
+                for (size_t i = 0; i < pair.size(); ++i) {
+                    if (had[i]) st.data.progress.collected.insert(pair[i]);
+                    else st.data.progress.collected.erase(pair[i]);
+                }
+                st.data.mapgenie.recountCollected(st.data.progress);
+                std::printf("[PASS] Standout vehicles: compendium counter, nearest unticked vehicle\n");
             }
             // Research probe of game statistics (stat_probe=1): one line per statistic
             {
@@ -4217,6 +4347,45 @@ int main(int argc, char** argv) {
         CHECK(lmap::windowsCursorUsable(true, true, screen));
         CHECK(!lmap::windowsCursorUsable(false, true, screen) && !lmap::windowsCursorUsable(true, false, screen));
         CHECK(!lmap::windowsCursorUsable(true, true, pin));
+        // The controller pans the map while the game's cursor stays where the mouse left it, off the centre
+        // (Windows' cursor hidden): the selector is followed, not that old place
+        {
+            using lmap::MapPointer;
+            bool pad = false;
+            CHECK(lmap::chooseMapPointer(pad, false, true, false, false) == MapPointer::GameCursor && !pad);
+            CHECK(lmap::chooseMapPointer(pad, false, true, false, true) == MapPointer::PadSelector && pad);
+            CHECK(lmap::chooseMapPointer(pad, false, true, false, false) == MapPointer::PadSelector);  // map at rest
+            CHECK(lmap::chooseMapPointer(pad, false, true, true, true) == MapPointer::GameCursor && !pad);  // a mouse drag
+            pad = true;
+            CHECK(lmap::chooseMapPointer(pad, true, false, false, true) == MapPointer::Windows && !pad);
+            CHECK(lmap::chooseMapPointer(pad, false, false, false, true) == MapPointer::PadSelector && pad);
+            pad = false;
+            CHECK(lmap::chooseMapPointer(pad, false, false, false, false) == MapPointer::Windows);
+        }
+        // A blip the game drew above its place on the tilted map: found from the selector on it
+        {
+            lmap::NativeMapSnapshot tilt;
+            tilt.active = true;
+            tilt.vpW = 1920.0f;
+            tilt.vpH = 1080.0f;
+            tilt.fullComposite.c[0][0] = 1.0f;   // x: to the right
+            tilt.fullComposite.c[3][0] = 960.0f;
+            tilt.fullComposite.c[1][1] = -1.0f;  // y: up the screen
+            tilt.fullComposite.c[2][1] = -0.5f;  // height: up the screen too, half as fast
+            tilt.fullComposite.c[3][1] = 540.0f;
+            tilt.fullComposite.c[3][3] = 1.0f;
+            const std::vector<std::pair<double, double>> spots{{-300.0, 0.0}, {100.0, 0.0}};
+            float h = 0.0f;
+            CHECK(lmap::pickRaisedSpot(tilt, 1920.0f, 1080.0f, 1060.0f, 500.0f, spots, 30.0f, 150.0f, 18.0f, &h) == 1);
+            CHECK(std::fabs(h - 80.0f) < 1.0f);
+            CHECK(lmap::pickRaisedSpot(tilt, 1920.0f, 1080.0f, 1100.0f, 500.0f, spots, 30.0f, 150.0f, 18.0f) == -1);  // beside
+            CHECK(lmap::pickRaisedSpot(tilt, 1920.0f, 1080.0f, 1060.0f, 620.0f, spots, 30.0f, 150.0f, 18.0f) == -1);  // far below
+            CHECK(lmap::pickRaisedSpot(tilt, 1920.0f, 1080.0f, 1060.0f, 500.0f, {}, 30.0f, 150.0f, 18.0f) == -1);
+            // Two in the same line: the nearest place wins, whatever the order
+            const std::vector<std::pair<double, double>> line{{100.0, -100.0}, {100.0, 0.0}};
+            CHECK(lmap::pickRaisedSpot(tilt, 1920.0f, 1080.0f, 1060.0f, 520.0f, line, 30.0f, 150.0f, 18.0f, &h) == 1);
+            CHECK(std::fabs(h - 40.0f) < 1.0f);
+        }
         std::printf("[PASS] Map cursor of the game: followed only when it is the one the mouse moves\n");
     }
 

@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <sub>Wersja 1.38 · build gry <code>1794606036</code> · VODKA + ViceHook albo VISE · mod autorstwa <b>Dimouch-Mod</b><br>
+  <sub>Wersja 1.39 · build gry <code>1794606036</code> · VODKA + ViceHook albo VISE · mod autorstwa <b>Dimouch-Mod</b><br>
   Nieoficjalna kontynuacja LeonidaInteractiveMap 1.0.0 (<a href="#licencje-i-podziękowania">podziękowania</a>)</sub>
 </p>
 
@@ -77,7 +77,7 @@ Mod przetestowano z ViceHook 0.10.0 i 0.3.3.
 <summary><b>Aktualizacja, sprawdzanie, usuwanie, VISE</b></summary>
 
 - **Z VISE** (polecane): skopiuj te same pliki do folderu `plugins` zamiast `mods`. Dziennik to wtedy `vise.log` obok `vodka.exe`; wiersze moda zaczynają się od `[ViceHook] [LeonidaMap]`. Przetestowane z VISE 0.9.1.
-- **Czy działa?** W `mods\ViceHook.log` jest wiersz `Initializing LeonidaNativeMap v1.38`.
+- **Czy działa?** W `mods\ViceHook.log` jest wiersz `Initializing LeonidaNativeMap v1.39`.
 - **Aktualizacja:** zamknij grę i podmień `LeonidaNativeMap.asi` oraz foldery `data` i `icons`. Zachowaj `LeonidaNativeMap.ini`, `filters.txt`, `presets.txt`, `progress.json` i `learned_items.txt`. Są w nich twoje ustawienia, filtry, zestawy, postępy i wyuczone dopasowania.
 - **Tylko jeden mod mapy naraz:** usuń `LeonidaMap.asi` (oryginalne wydanie) i starsze kopie tego moda pod inną nazwą. Inaczej wczytają się razem z nim.
 - **Twoje postępy** są w `LeonidaMap\progress.json`, obok kopia zapasowa (`progress.json.bak`). Żeby zacząć od zera, zamknij grę i usuń oba pliki.
@@ -128,7 +128,7 @@ Ikony wyprzedzają mapę albo za nią nie nadążają, gdy ją przesuwasz? Spró
 - **Konfiguracja przy pierwszym otwarciu mapy:** język, znaczniki, pierwszy filtr, minimapa, dźwięk. Możesz ją otworzyć ponownie w ustawieniach.
 - **Na mapie pauzy:** ponad 4000 znaczników z MapGenie, do tego te z Gamersky. Są na swoim miejscu także w formacie ultrawide. Po najechaniu pojawia się karta szczegółów z tytułem, miejscem, odległością i stanem, **myszą albo kołem wyboru pada**. Na padzie: **przytrzymaj Y/△**, żeby oznaczyć obiekt z karty jako znaleziony, **przytrzymaj X/□**, żeby się tam teleportować (poza ikonami gry X stawia też znacznik gry; krótkie X go usuwa).
 - **Filtry i zestawy:** filtry zostają do następnej sesji. Do ośmiu własnych zestawień zapisujesz pod nazwą.
-- **Trasa i objazd:** `U` ustawia cel gry wraz z trasą GPS na najbliższy brakujący obiekt z twoich filtrów (na mapie: na punkt pod kursorem). Gdy go znajdziesz, cel przeskakuje do następnego z tej samej kategorii. `Shift` + `U` zaczyna objazd po 10 najbliższych obiektach (od 5 do 20); cel przesuwa się sam, gdy obiekt jest znaleziony albo gdy byłeś blisko i idziesz dalej. Oba działają też przez przyciski karty szczegółów przy otwartym menu.
+- **Trasa i objazd:** `U` ustawia cel gry wraz z trasą GPS na najbliższy brakujący obiekt z twoich filtrów (na mapie: na punkt pod kursorem). Gdy go znajdziesz, cel przeskakuje do następnego z tej samej kategorii. `Shift` + `U` zaczyna objazd po 10 najbliższych obiektach (od 5 do 20); cel przesuwa się sam, gdy obiekt jest znaleziony albo gdy byłeś blisko i idziesz dalej. Oba działają też przez przyciski karty szczegółów przy otwartym menu. Z VISE 0.9.8 lub nowszym trasa i objazd mają własną trasę, rysowaną jak trasa misji: twój cel pozostaje twój, a obie trasy widać obok siebie (`route_slot=0` w pliku `.ini`: jak dawniej).
 - **Menu pada:** R3 + krzyżak w dół otwiera w grze (nie na mapie pauzy) małe menu: twoje postępy, najbliższy obiekt (albo przystanek objazdu) i ile brakuje w promieniu 200 m; trasa, objazd i teleport do najbliższego, dla wszystkich filtrów albo jednej kategorii; długość objazdu; krąg poszukiwań; oznaczenie jako znalezione; do tego sekcja **Wyświetlanie** (ikony na mapie, tryb minimapy aż po „Nic”, pokazywanie lub ukrywanie znalezionych obiektów). Góra i dół wybierają, lewo i prawo zmieniają, A/✕ zatwierdza, B/○ zamyka. Dopóki jest otwarte, zabiera grze jej przyciski; w aucie prowadzenie zostaje w grze. Kombinację zmieniasz w ustawieniach (sekcja Klawisze); `pad_menu=0` w `.ini` je wyłącza.
 - **Krąg poszukiwań (bez spoilerów):** ustawienie „Krąg poszukiwań” (sekcja Na mapie albo menu pada): 25, 50, 100 lub 150 m. Każdy jeszcze nieznaleziony obiekt widać tylko jako krąg, w którym leży, zawsze ten sam; obiekt nigdy nie jest w jego środku. Trasa, objazd, teleport i minimapa celują w krąg; karta szczegółów ukrywa tekst poradnika. Utknąłeś? „Pokaż dokładne miejsce”, na karcie szczegółów albo w menu pada.
 
@@ -141,7 +141,7 @@ Ikony wyprzedzają mapę albo za nią nie nadążają, gdy ją przesuwasz? Spró
 - **Licznik znajdziek:** tablica, która dla każdej grupy pokazuje, czego jeszcze brakuje. Przy otwartym menu przeciągasz ją myszą.
 - **Synchronizacja z grą:** to, co gra zgłasza jako znalezione, zostaje odhaczone, jeśli chcesz, z krótkim dźwiękiem. Mod nigdy nie zdejmuje odhaczenia.
 - **Ikony na minimapie:** gra pokazuje **5, 10 lub 20 najbliższych brakujących obiektów** w promieniu 300 m. Na początku jest to **wyłączone**.
-- **Z VISE (polecane):** ikony gry pokazują ikony moda w twoim motywie, na minimapie i na dużej mapie. Gra rysuje je sama, więc się nie przesuwają. Ustaw „Minimapa” na „Gra (ikony moda)”. Do 40 rodzin na sesję; `vise_icons=0` w `.ini` zostawia ikony gry.
+- **Z VISE (polecane):** ikony gry pokazują ikony moda w twoim motywie, na minimapie i na dużej mapie. Gra rysuje je sama, więc się nie przesuwają. Ustaw „Minimapa” na „Gra (ikony moda)”. Do 40 rodzin na sesję; `vise_icons=0` w `.ini` zostawia ikony gry. Karta gry na ikonie moda pokazuje nazwę obiektu (`blip_names=0`: „Pick-up”, tekst gry).
 - **Albo ikony moda:** ustaw „Minimapa” na „Mod”. Wtedy mod rysuje własne ikony w twoim motywie. Ustaw też „Rozmiar minimapy w grze” tak jak w grze. To funkcja **eksperymentalna**: jeśli ikony za bardzo się przesuwają, wróć do „Gra”.
 
 <p align="center">
@@ -154,7 +154,7 @@ Ikony wyprzedzają mapę albo za nią nie nadążają, gdy ją przesuwasz? Spró
 W zależności od rodzaju gra mówi dokładnie, który obiekt znalazłeś, tylko że jakiś znalazłeś, albo nic. W skrócie:
 
 - **Samo, także znaleziska sprzed moda:** karty kolekcjonerskie, flamingi, wymiana książek, dublony, unikalna broń, nielegalne operacje, akrobacje, napady, drony, wyzwania wyścigowe, strzelnice.
-- **Samo, ale dopiero od teraz:** magazyny, książki i komiksy, street art, zegarki, meteoryty, skoki base, medytacja, bankomaty do wyrwania, laboratoria.
+- **Samo, ale dopiero od teraz:** magazyny, książki i komiksy, street art, zegarki, meteoryty, skoki base, medytacja, bankomaty do wyrwania, laboratoria, wyjątkowe pojazdy (przy skanowaniu).
 - **Ręcznie:** zwykłe bankomaty, kontakty, nietypowe pojazdy i reszta.
 
 Wyjątki są w tabeli.
@@ -180,6 +180,7 @@ Wyjątki są w tabeli.
 | Wyścigi (40) | ✅ cała trasa naraz, gdy wszystkie jej wyścigi są wygrane | ✅ cała trasa naraz |
 | Bankomaty do wyrwania (127) | ✋ ręcznie | ✅ ten, który właśnie wyrwałeś |
 | Laboratoria (20) | ✋ ręcznie | ✅ to właśnie zaliczone, gdy jesteś na miejscu |
+| Wyjątkowe pojazdy (237) | ✋ ręcznie: gra podaje tylko ich liczbę | ✅ ten, który właśnie zeskanowałeś |
 | Zwykłe bankomaty, kontakty | ✋ ręcznie | ✋ ręcznie |
 | Nietypowe pojazdy, reszta | ✋ ręcznie | ✋ ręcznie |
 

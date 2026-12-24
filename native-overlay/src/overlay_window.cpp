@@ -1,4 +1,5 @@
 #include "overlay_window.h"
+#include "blip_text.h"
 #include "reshade.h"
 #include "game_build.h"
 #include "collect_notice.h"
@@ -715,7 +716,7 @@ void OverlayWindow::threadMain() {
                     const GameItem* item = gameItems.find(at.hash);
                     const auto* pool = item ? gameItems.pool(item->progressKey) : nullptr;
                     if (!pool) continue;
-                    if (isCounterKind(item->kind)) {
+                    if (isCounterKind(item->kind) && !countsEachPlaceOnce(item->kind)) {
                         const CounterReach reach = counterReach(item->kind);
                         double away = 0.0;
                         const std::string towed = m_state.data.nearestKeyAlong(*pool, at.trail, at.wx, at.wy, reach.fromPlayer, reach.fromPath, &away);
@@ -1051,6 +1052,7 @@ void OverlayWindow::threadMain() {
                     const auto item = itemOfKey.find(n.progressKey);
                     t.label = item != itemOfKey.end() ? iconRules.labelFor(item->second.first, item->second.second)
                                                       : iconRules.labelFor(0, 0);
+                    if (m_state.cfg.blipNames) t.name = blipTextFor(n.title);
                     if (rule) {
                         t.style = rule->styleHash;
                         t.sprite = rule->spriteHash;
@@ -1058,9 +1060,14 @@ void OverlayWindow::threadMain() {
                     }
                     targets.push_back(t);
                 }
+                m_state.gameBlipSpots.clear();
+                for (const auto& t : targets) m_state.gameBlipSpots.emplace_back(t.wx, t.wy);
+                m_state.gameBlipsLive = m_bridge->liveBlips.load(std::memory_order_relaxed) > 0;
                 m_bridge->setMinimapTargets(std::move(targets));
                 minimapPublished = true;
             } else if (minimapPublished && tel.valid) {
+                m_state.gameBlipsLive = false;
+                m_state.gameBlipSpots.clear();
                 m_bridge->setMinimapTargets({});
                 minimapPublished = false;
             }
