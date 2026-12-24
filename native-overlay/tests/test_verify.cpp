@@ -130,6 +130,7 @@ int VISE_CALL getNoApi(void*, uint32_t) { return 0; }
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
+    std::setvbuf(stdout, nullptr, _IONBF, 0);  // a crash must not eat the PASS lines
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
 #ifdef LEONIDA_ASSETS_DIR
@@ -140,6 +141,25 @@ int main(int argc, char** argv) {
     if (argc > 1 && argv[1] && argv[1][0]) {
         assetsDir = std::filesystem::u8path(argv[1]);
     }
+    // The 1.4 snapshots live in the repository: found from its root, from a build folder
+    // (build-fr, build) or wherever the executable and the assets are. In CI a missing
+    // snapshot is a failure, never a silent skip.
+    auto snapshotPath = [&assetsDir](const char* name) {
+        std::vector<std::filesystem::path> roots{std::filesystem::current_path(), assetsDir};
+        wchar_t exe[MAX_PATH]{};
+        if (GetModuleFileNameW(nullptr, exe, MAX_PATH)) roots.emplace_back(std::filesystem::path(exe).parent_path());
+        for (auto root : roots) {
+            root = std::filesystem::absolute(root);
+            for (int up = 0; up < 4; ++up) {
+                const auto candidate = root / "native-overlay" / "tests" / "data" / name;
+                if (std::filesystem::exists(candidate)) return candidate;
+                if (!root.has_parent_path() || root.parent_path() == root) break;
+                root = root.parent_path();
+            }
+        }
+        return std::filesystem::current_path() / "native-overlay" / "tests" / "data" / name;
+    };
+    const bool inCi = std::getenv("CI") != nullptr;
     std::filesystem::path tmpIni = std::filesystem::temp_directory_path() / "leonidanativemap_test.ini";
 
     // VISE: the mod's own icons on the game's blips (vise_icons.h, icon_pixels.h)
@@ -360,6 +380,84 @@ int main(int argc, char** argv) {
     std::filesystem::remove(tmpIni);
     std::printf("[PASS] Config INI, ui_language & sync_delay_ms persistence (KB/M only)\n");
 
+    // 1c. Bornes (audit 2026-12-23, etape 2): JSON profond / contenu apres la racine /
+    // getInt borne, coordonnees clamp, config atoi/synchro bornes.
+    {
+        lmap::Json j;
+        const std::string deep(500, '[');
+        CHECK(!lmap::Json::parse(deep + std::string(500, ']'), j));
+        CHECK(lmap::Json::parse("[[[[1]]]]", j));
+        CHECK(!lmap::Json::parse("{} garbage", j));
+        CHECK(!lmap::Json::parse("[1,2] [3]", j));
+        CHECK(lmap::Json::parse("{\"a\":1}  \r\n\t", j) && j.getInt("a") == 1);
+        CHECK(lmap::Json::parse("{\"big\":1e30,\"neg\":-1e30,\"inf\":1e999,\"frac\":3.9}", j));
+        CHECK(j.getInt("big") == INT64_MAX);
+        CHECK(j.getInt("neg") == INT64_MIN);
+        CHECK(j.getInt("inf", 7) == 7);
+        CHECK(j.getInt("frac") == 3);
+
+        const auto extreme = std::filesystem::temp_directory_path() / "leonida_extreme_test.json";
+        {
+            std::ofstream f(extreme, std::ios::binary);
+            f << "{\"groups\":[{\"id\":1e30,\"name\":\"G\",\"categories\":[{\"id\":2,\"name\":\"C\","
+                 "\"iconRect\":[1e30,-5,1e30,48]}]}],"
+                 "\"regions\":[{\"name\":\"R\",\"tx\":1e30,\"ty\":-1e30,\"wx\":1e30,\"wy\":-1e30}],"
+                 "\"markers\":["
+                 "{\"id\":1,\"catId\":2,\"title\":\"A\",\"tx\":1e30,\"ty\":-1e30,\"wx\":1e30,\"wy\":-1e30},"
+                 "{\"id\":2,\"catId\":1e30,\"title\":\"B\",\"tx\":-1e30,\"ty\":1e30,\"wx\":-1e30,\"wy\":1e30}]}";
+        }
+        auto dsPtr = std::make_unique<lmap::Dataset>();  // its world grid is large: not on this stack
+        lmap::Dataset& ds = *dsPtr;
+        const lmap::ProgressStore noProgress;
+        CHECK(ds.loadFromJson(extreme, lmap::MapSource::Gamersky, noProgress));
+        CHECK(ds.markers.size() == 2);
+        for (const auto& m : ds.markers) {
+            CHECK(m.tx >= 0.0 && m.tx <= 1.0 && m.ty >= 0.0 && m.ty <= 1.0);
+            CHECK(std::fabs(m.wx) <= 100000.0 && std::fabs(m.wy) <= 100000.0);
+        }
+        CHECK(ds.regions.size() == 1 && ds.regions[0].tx <= 1.0 && std::fabs(ds.regions[0].wx) <= 100000.0);
+        CHECK(ds.groups[0].id == INT_MAX);
+        CHECK(ds.categories[0].iconRect.x >= 0 && ds.categories[0].iconRect.y == 0 &&
+              ds.categories[0].iconRect.w > 0 && ds.categories[0].iconRect.w <= 65535);
+        CHECK(ds.markers[1].catId == INT_MAX && ds.markers[1].catIndex == -1);
+        std::vector<int> hits;
+        ds.queryWorldRect(-1e30, -1e30, 1e30, 1e30, hits);
+        CHECK(hits.size() == 2);
+        std::filesystem::remove(extreme);
+
+        const lmap::Config def;
+        {
+            std::ofstream f(tmpIni, std::ios::binary);
+            f << "sync_delay_ms=99999999999999999999\n"
+                 "minimap_delay_ms=-99999999999999999999\n"
+                 "tour_length=abc\n"
+                 "ui_scale=abc\n"
+                 "icon_scale=1e999\n"
+                 "cal_ax=1e30\n"  // legacy calibration keys: ignored, no longer stored
+                 "minimap_view=-1e30 -1e30 1e30 1e30\n"
+                 "menu_key=F99999999999999999999\n";
+        }
+        lmap::Config bounded;
+        CHECK(bounded.load(tmpIni));
+        CHECK(bounded.syncDelayMs == 150);
+        CHECK(bounded.minimapDelayMs == 0);
+        CHECK(bounded.tourLength == def.tourLength);
+        CHECK(bounded.uiScale == def.uiScale);
+        CHECK(bounded.iconScale == 2.0f);
+        CHECK(bounded.minimapViewX0 == def.minimapViewX0 && bounded.minimapViewX1 == def.minimapViewX1);
+        CHECK(bounded.menuKey == 'N');
+        CHECK(lmap::Config::parseKeyName("0x100000000", 'N') == 'N');
+        {
+            std::ofstream f(tmpIni, std::ios::binary);
+            f << "sync_delay_ms=55\n";
+        }
+        lmap::Config resynced;
+        CHECK(resynced.load(tmpIni));
+        CHECK(resynced.syncDelayMs == 55);
+        std::filesystem::remove(tmpIni);
+    }
+    std::printf("[PASS] Bornes JSON/coordonnees/config (audit etape 2)\n");
+
     // 1b. Language files: parsing, fallback on the built-in English, format checks
     {
         const auto langDir = std::filesystem::temp_directory_path() / "leonida_lang_test";
@@ -484,11 +582,14 @@ int main(int argc, char** argv) {
             CHECK(lmap::formatSpecs(fr.entries.at(def.key)) == lmap::formatSpecs(def.en));
             if (zh.entries.count(def.key)) CHECK(lmap::formatSpecs(zh.entries.at(def.key)) == lmap::formatSpecs(def.en));
         }
-        const auto snapshot = std::filesystem::current_path() / "native-overlay" / "tests" / "data" / "ui_texts_1.4.tsv";
+        const auto snapshot = snapshotPath("ui_texts_1.4.tsv");
         std::ifstream tsv(snapshot, std::ios::binary);
         if (!tsv.is_open()) {
-            std::printf("[SKIP] Interface texts of 1.4: %s not found (run from the repository root)\n",
-                        snapshot.string().c_str());
+            if (inCi) {
+                std::fprintf(stderr, "[FAIL] Interface texts of 1.4: %s not found in CI\n", snapshot.string().c_str());
+                return 1;
+            }
+            std::printf("[SKIP] Interface texts of 1.4: %s not found\n", snapshot.string().c_str());
         } else {
             auto unescapeTsv = [](const std::string& s) {
                 std::string out;
@@ -508,6 +609,22 @@ int main(int argc, char** argv) {
             const std::map<std::wstring, std::wstring> reworded = {
                 {L"○ Open GTA VI world map (M / Pause Map) to project pins", L"○ Open the game's world map (M / Pause Map) to project pins"},
                 {L"● Synced to GTA VI Native Map  (", L"● Synced to the game's map  ("},
+                {L" (view details on right or press G to teleport)", L" (details on the right)"},
+                {L"Click map to return · Tab Source · / Search · [/] Sync · N/Esc Close",
+                 L"Click map to return · / Search · [/] Sync · Esc Close"},
+                {L"○ Mark Collected (C)", L"○ Mark Collected"},
+                {L"⚡ Teleport Here (G)", L"⚡ Teleport Here"},
+                {L"✓ Collected (C)", L"✓ Collected"},
+            };
+            // The same shortening in French and Chinese: old English text -> new fr, zh
+            const std::map<std::wstring, std::pair<std::wstring, std::wstring>> rewordedFrZh = {
+                {L" (view details on right or press G to teleport)", {L" (fiche à droite)", L"（可在右侧查看攻略）"}},
+                {L"Click map to return · Tab Source · / Search · [/] Sync · N/Esc Close",
+                 {L"/ Chercher · [/] Sync. · Échap Fermer",
+                  L"点右侧空白返回游戏地图 · / 搜索 · [ / ] 同步微调 · Esc 关"}},
+                {L"○ Mark Collected (C)", {L"○ Marquer collecté", L"○ 标记收集"}},
+                {L"⚡ Teleport Here (G)", {L"⚡ Se téléporter", L"⚡ 传送到此处"}},
+                {L"✓ Collected (C)", {L"✓ Collecté", L"✓ 已收集"}},
             };
             size_t rewordedSeen = 0;
             while (std::getline(tsv, line)) {
@@ -521,10 +638,13 @@ int main(int argc, char** argv) {
                 const auto newEn = reworded.find(wen);
                 const std::wstring expectedEn = newEn == reworded.end() ? wen : newEn->second;
                 rewordedSeen += newEn == reworded.end() ? 0 : 1;
+                const auto newFrZh = rewordedFrZh.find(wen);
+                const std::wstring expectedFr = newFrZh == rewordedFrZh.end() ? wfr : newFrZh->second.first;
+                const std::wstring expectedZh = newFrZh == rewordedFrZh.end() ? wzh : newFrZh->second.second;
                 bool found = en.name == wen && zh.name == wzh && fr.name == wfr;
                 for (const auto& [key, text] : en.entries) {
                     if (found) break;
-                    found = text == expectedEn && zh.entries.count(key) && zh.entries.at(key) == wzh && fr.entries.at(key) == wfr;
+                    found = text == expectedEn && zh.entries.count(key) && zh.entries.at(key) == expectedZh && fr.entries.at(key) == expectedFr;
                 }
                 if (!found) std::fprintf(stderr, "[FAIL] 1.4 text not reproduced: %s\n", line.c_str());
                 CHECK(found);
@@ -2186,12 +2306,17 @@ int main(int argc, char** argv) {
         CHECK(!hits.empty() && st.data.getMarker(hits.front())->id == otis->id);
         st.data.search(lmap::MapSource::MapGenie, "fresque", otis->wx, otis->wy, false, hits, 120, L"fr-FR");
         CHECK(!hits.empty());
-        // Every French text of 1.4 comes back, and only those
+        // Every French text of 1.4 comes back unchanged; markers, groups and categories added since may also be translated
         {
-            std::ifstream snapFile(std::filesystem::current_path() / "native-overlay" / "tests" / "data" / "marker_texts_1.4.json",
-                               std::ios::binary);
+            const auto markerSnapshot = snapshotPath("marker_texts_1.4.json");
+            std::ifstream snapFile(markerSnapshot, std::ios::binary);
             if (!snapFile.is_open()) {
-                std::printf("[SKIP] Marker texts of 1.4: snapshot not found (run from the repository root)\n");
+                if (inCi) {
+                    std::fprintf(stderr, "[FAIL] Marker texts of 1.4: %s not found in CI\n",
+                                 markerSnapshot.string().c_str());
+                    return 1;
+                }
+                std::printf("[SKIP] Marker texts of 1.4: %s not found\n", markerSnapshot.string().c_str());
             } else {
                 std::ostringstream all;
                 all << snapFile.rdbuf();
@@ -2201,8 +2326,9 @@ int main(int argc, char** argv) {
                 size_t titles = 0, descs = 0;
                 for (const auto& marker : st.data.mapgenie.markers) {
                     auto it = snapMarkers.find(std::to_string(marker.id));
-                    const std::wstring title = it == snapMarkers.end() ? L"" : lmap::MapDataStore::utf8ToWide(it->second.getString("title"));
-                    const std::wstring desc = it == snapMarkers.end() ? L"" : lmap::MapDataStore::utf8ToWide(it->second.getString("desc"));
+                    if (it == snapMarkers.end()) continue;  // added since 1.4
+                    const std::wstring title = lmap::MapDataStore::utf8ToWide(it->second.getString("title"));
+                    const std::wstring desc = lmap::MapDataStore::utf8ToWide(it->second.getString("desc"));
                     CHECK(marker.wtitleLocal == title && marker.wdescLocal == desc);
                     titles += title.empty() ? 0 : 1;
                     descs += desc.empty() ? 0 : 1;
@@ -2211,14 +2337,23 @@ int main(int argc, char** argv) {
                 size_t names = 0;
                 for (const auto& g : st.data.mapgenie.groups) {
                     const auto* fr = snapshot.get("groups")->get(g.name);
-                    CHECK(g.wnameLocal == (fr ? lmap::MapDataStore::utf8ToWide(fr->str) : L""));
+                    if (fr) CHECK(g.wnameLocal == lmap::MapDataStore::utf8ToWide(fr->str));
                     names += fr ? 1 : 0;
                 }
                 for (const auto& c : st.data.mapgenie.categories) {
                     const auto* fr = snapshot.get("categories")->get(c.name);
-                    CHECK(c.wnameLocal == (fr ? lmap::MapDataStore::utf8ToWide(fr->str) : L""));
+                    if (fr) CHECK(c.wnameLocal == lmap::MapDataStore::utf8ToWide(fr->str));
                 }
                 CHECK(names > 0);
+                // Deletions since 1.4 are failures too: every snapshot id/name must still exist
+                // (markers, groups and categories added since 1.4, skipped above, stay allowed)
+                std::set<std::string> markerIds, groupNames, categoryNames;
+                for (const auto& marker : st.data.mapgenie.markers) markerIds.insert(std::to_string(marker.id));
+                for (const auto& g : st.data.mapgenie.groups) groupNames.insert(g.name);
+                for (const auto& c : st.data.mapgenie.categories) categoryNames.insert(c.name);
+                for (const auto& entry : snapMarkers) CHECK(markerIds.count(entry.first) == 1);
+                for (const auto& entry : snapshot.get("groups")->obj) CHECK(groupNames.count(entry.first) == 1);
+                for (const auto& entry : snapshot.get("categories")->obj) CHECK(categoryNames.count(entry.first) == 1);
             }
         }
         // English: no file, the data's own text; switching back gives the same French again

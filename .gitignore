@@ -30,6 +30,5 @@ native-overlay/leonida-map-tracker/LeonidaMap/
 native-overlay/leonida-map-tracker/licenses/
 native-overlay/leonida-map-tracker/LICENSE
 native-overlay/leonida-map-tracker/target/
-native-overlay/leonida-map-tracker/Cargo.lock
 
 /test-data

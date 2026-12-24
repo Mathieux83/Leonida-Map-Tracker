@@ -138,6 +138,8 @@ Abre el mapa y pulsa `N`. En los ajustes, en «Idioma / Language», elige **Espa
 </p>
 
 - **Tu camino al 100 %:** la pestaña **100%** muestra el total del juego y sus **35 líneas** junto al número de marcadores marcados. **Naranja** significa que el juego cuenta más que el mapa. Haz clic en una línea para ver solo lo que falta de ella. Un segundo clic recupera tus filtros. Algunas líneas no tienen marcador, por ejemplo el dinero, los animales o los desafíos.
+- **Progreso por barrio** (1.37): en la pestaña **100%**, «Por barrio» ordena el mapa en 29 barrios, con el avance y lo que falta en cada uno; un clic muestra solo lo que falta allí y ofrece una ruta por él. Solo marcadores de MapGenie.
+- **Restaurar tu progreso** (1.38): **Ajustes > Sincronización con el juego > Restaurar mi progreso** lista las copias diarias de `LeonidaMap\backups` (las cinco últimas); dos clics en una copia la restablecen al instante.
 - **Contador de colección:** un panel que muestra por grupo lo que aún falta. Con el menú abierto, lo mueves con el ratón.
 - **Sincronización con el juego:** lo que el juego da por encontrado se marca, si quieres con un sonido corto. El mod nunca quita una marca.
 - **Iconos en el minimapa:** el juego muestra los **5, 10 o 20 objetos más cercanos que te faltan** en 300 m a la redonda. Al principio está **desactivado**.
@@ -192,6 +194,7 @@ Tras un hallazgo puede tardar desde unos segundos hasta un minuto. Quédate cerc
 
 - **La pantalla se pone negra al abrir el mapa:** hay otra ventana delante del juego, como Discord o una notificación. Un clic o Alt+Tab devuelve el juego. No es culpa del mod.
 - **Una tecla hace dos cosas con [TrueKeys](https://github.com/FiveNine/truekeys):** los dos mods usan `N`, `C` y `Tab`. Elige otras teclas en los ajustes, por ejemplo `F9`, `K` y `J`.
+- **Con ReShade** (1.38): el mod lo detecta y copia su imagen en la ventana, como en Wine, para que se vean el menú y los iconos. `overlay_copy=0` en el `.ini` lo rechaza, `overlay_copy=1` lo fuerza.
 - **Linux (Proton):** desde la 1.26, el mapa y el menú deberían aparecer, pero aún no está confirmado. Las opiniones se recogen en el [issue 8](https://github.com/dimouch-design/Leonida-Map-Tracker/issues/8).
 - **No aparece nada:** busca `Initializing LeonidaNativeMap` en `mods\ViceHook.log` y comprueba el build del juego. El mod solo funciona con `1794606036`.
 

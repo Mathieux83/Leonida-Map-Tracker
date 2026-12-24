@@ -133,7 +133,6 @@ constexpr uint64_t ID_PLAYER_PED_ID                     = 0x6471F11FF69D8A77ull;
 constexpr uint64_t ID_DOES_ENTITY_EXIST                 = 0xD1F0E9882BD42914ull;
 constexpr uint64_t ID_GET_ENTITY_COORDS                 = 0x6C660BB25792A0F9ull;
 constexpr uint64_t ID_GET_ENTITY_HEADING                = 0x91D0AAF83DCF226Aull;
-constexpr uint64_t ID_GET_ENTITY_SPEED                  = 0x5ACC207E04945AEFull;
 constexpr uint64_t ID_GET_GAMEPLAY_CAM_ROT              = 0xA7D6A859FDAD2D4Aull;
 constexpr uint64_t ID_IS_PED_SITTING_IN_ANY_VEHICLE     = 0x124601077D955A79ull;
 constexpr uint64_t ID_GET_VEHICLE_PED_IS_USING          = 0xE5D157829F6B52FEull;
@@ -183,11 +182,9 @@ constexpr uint64_t ID_INVENTORY_GET_ID_FROM_PED         = 0x5C09919CEC2DCB5Dull;
 constexpr uint64_t ID_INVENTORY_GET_CHARACTER_ID        = 0x1D700EA3D8997483ull;
 constexpr uint64_t ID_INVENTORY_GET_ITEM_COUNT          = 0x0368842118780FA2ull;
 // MAP/HUD blips (build 1794606036): BLIP_ADD_FOR_COORDS(styleHash, vector3) -> int handle,
-// DOES_BLIP_EXIST(handle), GET_BLIP_COORDS(handle), SET_BLIP_COORDS(handle, vector3)
+// DOES_BLIP_EXIST(handle)
 constexpr uint64_t ID_BLIP_ADD_FOR_COORDS               = 0x09692FFDAAB262ACull;
 constexpr uint64_t ID_DOES_BLIP_EXIST                   = 0xBF7F4C4E327D05E8ull;
-constexpr uint64_t ID_GET_BLIP_COORDS                   = 0x684259FCDFE3CE68ull;
-constexpr uint64_t ID_SET_BLIP_COORDS                   = 0x1DC2B631B0098B0Aull;
 // BLIP_ADD_FOR_RADIUS(styleHash, vector3, float radius, bool) -> int handle: a round area on the maps
 constexpr uint64_t ID_BLIP_ADD_FOR_RADIUS               = 0x15C345EFBC2ED6F4ull;
 // The game's own style of a search area (purple), as CompletionistVI uses it
@@ -203,7 +200,6 @@ inline Ped playerPedId() { return invoke<Ped>(ID_PLAYER_PED_ID); }
 inline BOOL doesEntityExist(Entity e) { return invoke<BOOL>(ID_DOES_ENTITY_EXIST, e); }
 inline Vector3 getEntityCoords(Entity e, BOOL alive = FALSE) { return invoke<Vector3>(ID_GET_ENTITY_COORDS, e, alive); }
 inline float getEntityHeading(Entity e) { return invoke<float>(ID_GET_ENTITY_HEADING, e); }
-inline float getEntitySpeed(Entity e) { return invoke<float>(ID_GET_ENTITY_SPEED, e); }
 inline Vector3 getGameplayCamRot(int order = 2) { return invoke<Vector3>(ID_GET_GAMEPLAY_CAM_ROT, order); }
 inline BOOL isPedSittingInAnyVehicle(Ped p) { return invoke<BOOL>(ID_IS_PED_SITTING_IN_ANY_VEHICLE, p); }
 inline Vehicle getVehiclePedIsUsing(Ped p, BOOL p1 = FALSE) { return invoke<Vehicle>(ID_GET_VEHICLE_PED_IS_USING, p, p1); }

@@ -316,6 +316,7 @@ Les icônes de la mini-carte se changent dans `LeonidaMap\data\minimap_icons.txt
 - **L'écran devient noir quand j'ouvre la carte** : une autre fenêtre (Discord, une notification…) est passée devant le jeu. Un clic ou Alt+Tab le fait revenir ; fermer Discord pendant la partie règle le problème. Ce n'est pas le mod.
 - **Un objet ramassé ne se coche pas** : vérifiez sa famille dans le tableau ci-dessus. Pour un magazine, un livre ou une BD, l'emplacement est peut-être un autre exemplaire d'un titre déjà trouvé.
 - **Une touche fait deux choses à la fois avec [TrueKeys](https://github.com/FiveNine/truekeys)** : `N`, `C` et `Tab` servent aux deux mods, et le mod vous le rappelle une fois. Choisissez d'autres touches dans le menu, onglet Réglages (par exemple `F9`, `K` et `J`).
+- **Avec ReShade** : depuis la 1.38, le mod le repère (quel que soit le nom de son fichier) et copie son image dans la fenêtre, comme sous Wine, pour que le menu et les icônes s'affichent. `overlay_copy=0` dans le `.ini` le refuse, `overlay_copy=1` le force.
 - **Sous Linux (Proton)** : depuis la 1.26, la carte et le menu du mod devraient s'afficher. Il y manque une partie de Windows (DirectComposition), et le mod passe alors tout seul par une copie de son image, comme ViceHook. Pas encore confirmé sous Linux : dites-nous si ça marche ([signalement 8](https://github.com/dimouch-design/Leonida-Map-Tracker/issues/8)). Le suivi de la progression et les repères de la mini-carte (`minimap_blips=10` dans `LeonidaMap\LeonidaNativeMap.ini`, jeu fermé) y marchent déjà.
 - **Rien ne s'affiche** : vérifiez la ligne `Initializing LeonidaNativeMap` dans `mods\ViceHook.log` et le build du jeu (`1794606036` uniquement).
 - **Sous PengVIn (Linux natif)** : une version expérimentale du mod pour PengVIn se compile depuis les mêmes sources (`native-overlay/leonida-map-tracker/build.sh`). Copiez `native-overlay/leonida-map-tracker/dist/leonida-map-tracker` dans le dossier des mods de PengVIn et activez le mod dans l'onglet **Mods** du lanceur ; son dossier `LeonidaMap` (réglages, progression) est alors `.pengvin/data/leonida-map-tracker/LeonidaMap` dans ce dossier. Testée sans le jeu seulement : dites-nous si ça marche. Voir [native-overlay/leonida-map-tracker/README.md](native-overlay/leonida-map-tracker/README.md).
@@ -514,6 +515,7 @@ Allow a few seconds to a minute after a pickup, and stay close: proximity tickin
 
 - **The screen turns black when opening the map**: another window (Discord, a notification…) came in front of the game. Click or Alt+Tab brings it back; closing Discord while playing fixes it. Not caused by the mod.
 - **One key does two things with [TrueKeys](https://github.com/FiveNine/truekeys)**: `N`, `C` and `Tab` are used by both mods, and the mod tells you once. Pick other keys in the menu, Settings tab (for example `F9`, `K` and `J`).
+- **With ReShade**: since 1.38 the mod detects it (whatever its file is called) and copies its picture into the window, as under Wine, so the menu and icons show. `overlay_copy=0` in the `.ini` refuses this, `overlay_copy=1` forces it.
 - **On Linux (Proton)**: since 1.26 the mod's map and menu should show. A part of Windows (DirectComposition) is missing there, so the mod copies its picture to a plain window instead, as ViceHook does. Not confirmed on Linux yet: tell us whether it works ([issue 8](https://github.com/dimouch-design/Leonida-Map-Tracker/issues/8)). Progress tracking and the minimap blips (`minimap_blips=10` in `LeonidaMap\LeonidaNativeMap.ini`, with the game closed) already work there.
 - **Nothing shows up**: check for the `Initializing LeonidaNativeMap` line in `mods\ViceHook.log` and the game build (`1794606036` only).
 - **On PengVIn (native Linux)**: an experimental build of the mod for PengVIn is made from the same sources (`native-overlay/leonida-map-tracker/build.sh`). Copy `native-overlay/leonida-map-tracker/dist/leonida-map-tracker` into PengVIn's mods folder and turn the mod on in the launcher's **Mods** tab; its `LeonidaMap` folder (settings, progress) is then `.pengvin/data/leonida-map-tracker/LeonidaMap` in that folder. Tested without the game only: tell us whether it works. See [native-overlay/leonida-map-tracker/README.md](native-overlay/leonida-map-tracker/README.md).
@@ -525,17 +527,6 @@ Allow a few seconds to a minute after a pickup, and stay close: proximity tickin
 | Game | build `1794606036` (Xbox Series 1.0.2.1) only |
 | Environment | VODKA with ViceHook 0.10.0 or 0.3.3, or **VISE 0.9.1 (recommended)** (tested). Other ports with this build and ViceHook should work, [tell us if they do](https://github.com/dimouch-design/Leonida-Map-Tracker/issues). PengVIn (native Linux): experimental build, not tested in the game |
 | Controls | keyboard and mouse; controller to browse the map and for the in-game menu |
-| Other mods | used with Kerosene and Dispatch Life, no conflict seen; keys shared with TrueKeys (see above) |
-
-On another build, the map display, the game sync and the blips switch themselves off. Tested on one machine only.
-
-### Compatibility
-
-| | |
-|---|---|
-| Game | build `1794606036` (Xbox Series 1.0.2.1) only |
-| Environment | VODKA with ViceHook 0.10.0 or 0.3.3 (tested). Other ports with this build and ViceHook should work, [tell us if they do](https://github.com/dimouch-design/Leonida-Map-Tracker/issues) |
-| Controls | keyboard and mouse; controller to browse the map |
 | Other mods | used with Kerosene and Dispatch Life, no conflict seen; keys shared with TrueKeys (see above) |
 
 On another build, the map display, the game sync and the blips switch themselves off. Tested on one machine only.

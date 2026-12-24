@@ -15,6 +15,7 @@ import math
 import os
 import re
 import sys
+import tempfile
 import urllib.request
 from pathlib import Path
 from PIL import Image
@@ -62,6 +63,35 @@ def http_post_json(url: str, payload: dict, referer: str, origin: str, timeout: 
     )
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def write_bytes_atomic(path: Path, data: bytes) -> None:
+    """Write beside the target, then replace it: a crash never truncates the old file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def write_json_atomic(path: Path, payload, **kwargs) -> None:
+    write_bytes_atomic(path, json.dumps(payload, **kwargs).encode("utf-8"))
+
+
+def require_map_data(source: str, groups: list, markers: list) -> None:
+    """An empty answer (API down, format changed) must not overwrite good data."""
+    categories = sum(len(g.get("categories") or []) for g in groups)
+    if not groups or not categories or not markers:
+        raise RuntimeError(
+            f"{source}: empty answer refused ({len(groups)} groups, "
+            f"{categories} categories, {len(markers)} markers); existing data kept"
+        )
 
 
 def strip_html(text: str | None) -> str:
@@ -164,8 +194,6 @@ def sync_gamersky(out_dir: Path, cal: dict) -> dict:
         atlas.paste(im, (ox, oy), im)
         url_to_rect[u] = [cx, cy, cell, cell]
 
-    (out_dir / "icons").mkdir(parents=True, exist_ok=True)
-    atlas.save(out_dir / "icons" / "gamersky_atlas.png", "PNG", optimize=True)
     for cid_str, u in icon_urls.items():
         if u in url_to_rect:
             cat_meta[int(cid_str)]["iconRect"] = url_to_rect[u]
@@ -230,15 +258,23 @@ def sync_gamersky(out_dir: Path, cal: dict) -> dict:
             "wy": wy,
         })
 
+    require_map_data("Gamersky", groups_out, markers_out)
     out = {
         "source": "gamersky",
         "groups": groups_out,
         "regions": areas_out,
         "markers": markers_out,
     }
-    (out_dir / "data").mkdir(parents=True, exist_ok=True)
-    with open(out_dir / "data" / "gamersky.json", "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
+    (out_dir / "icons").mkdir(parents=True, exist_ok=True)
+    atlas_tmp = out_dir / "icons" / "gamersky_atlas.png.tmp"
+    try:
+        atlas.save(atlas_tmp, "PNG", optimize=True)
+        os.replace(atlas_tmp, out_dir / "icons" / "gamersky_atlas.png")
+    except BaseException:
+        atlas_tmp.unlink(missing_ok=True)
+        raise
+    write_json_atomic(out_dir / "data" / "gamersky.json", out,
+                      ensure_ascii=False, separators=(",", ":"))
     print(f"      Gamersky saved: {len(groups_out)} groups, {len(cat_meta)} categories, {len(markers_out)} markers, {len(url_to_img)} icons.")
     return out
 
@@ -257,8 +293,8 @@ def sync_mapgenie(out_dir: Path, cal: dict) -> dict:
     atlas_base = m_atlas.group(1) if m_atlas else "https://media.mapgenie.io/v2/assets/prod/games/grand-theft-auto-6/icon-set/build/v233/atlas"
     atlas_json = json.loads(http_get(atlas_base + ".json").decode("utf-8", "replace"))
     atlas_png = http_get(atlas_base + ".png")
-    (out_dir / "icons").mkdir(parents=True, exist_ok=True)
-    (out_dir / "icons" / "mapgenie_atlas.png").write_bytes(atlas_png)
+    if not atlas_json or not atlas_png:
+        raise RuntimeError("MapGenie: empty atlas refused; existing data kept")
 
     def resolve_atlas_rect(icon_name: str) -> list[int]:
         if not icon_name:
@@ -329,15 +365,16 @@ def sync_mapgenie(out_dir: Path, cal: dict) -> dict:
             "wy": wy,
         })
 
+    require_map_data("MapGenie", groups_out, markers_out)
     out = {
         "source": "mapgenie",
         "groups": groups_out,
         "regions": regions_out,
         "markers": markers_out,
     }
-    (out_dir / "data").mkdir(parents=True, exist_ok=True)
-    with open(out_dir / "data" / "mapgenie.json", "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
+    write_bytes_atomic(out_dir / "icons" / "mapgenie_atlas.png", atlas_png)
+    write_json_atomic(out_dir / "data" / "mapgenie.json", out,
+                      ensure_ascii=False, separators=(",", ":"))
     print(f"      MapGenie saved: {len(groups_out)} groups, {len(markers_out)} markers, {len(regions_out)} regions.")
     return out
 
@@ -351,12 +388,9 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
 
     cal = dict(DEFAULT_CAL)
-    (out_dir / "data").mkdir(parents=True, exist_ok=True)
-    with open(out_dir / "data" / "calibration.json", "w", encoding="utf-8") as f:
-        json.dump(cal, f, indent=2)
-
     sync_gamersky(out_dir, cal)
     sync_mapgenie(out_dir, cal)
+    write_json_atomic(out_dir / "data" / "calibration.json", cal, indent=2)
     add_yellow_boxes(out_dir / "data")  # MapGenie has none; taken from Gamersky
     print("All LeonidaMap assets synced successfully!")
 

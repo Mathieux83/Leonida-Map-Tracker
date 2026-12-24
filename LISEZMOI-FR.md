@@ -191,6 +191,22 @@ Le mod demande au jeu de poser ses propres repères sur les objets non collecté
 - Repères du jeu : sous chaque repère, une zone ronde `MAP::BLIP_ADD_FOR_RADIUS` (0x15C345EFBC2ED6F4) avec le style de zone de recherche du jeu (0xDE4F6F5C, celui de CompletionistVI). Tournée : un arrêt est atteint dans le cercle, quitté au-delà du rayon + 50 m.
 - `.ini` : `search_circle` (0, 25, 50, 100, 150).
 
+### Langues et fiches (1.35 et 1.36)
+
+- Menus en espagnol, portugais du Brésil, italien et polonais (`es`, `pt-BR`, `it`, `pl`) : fichiers de langue comme les autres (voir Langues ci-dessus), traduction automatique à relire. Depuis la 1.36, les fiches des marqueurs suivent dans ces langues : groupes, catégories, titres et descriptions (`markers.<code>.json`) ; les noms faits main, les phrases par un traducteur automatique hors ligne (Argos / OPUS-MT, comme pour le français). `scripts/localize_markers.py` refait ces fichiers ; les noms propres du jeu restent en anglais.
+- Fiche à la manette sur la carte de pause (1.36) : maintenir Y/△ une demi-seconde marque trouvé, maintenir X/□ téléporte ; boutons réglables dans le `.ini` (`map_pad_collect`, `map_pad_teleport`, `none` pour couper). Manettes Xbox et PlayStation (DualShock 4, DualSense lues directement par le mod, le jeu ne laissant pas passer leur état sur la carte de pause).
+
+### Quartiers et mini-carte (1.37)
+
+- Progression par quartier : onglet 100 %, bouton « Par quartier », 29 quartiers (marqueurs MapGenie seulement), pourcentage et reste, les plus avancés d'abord ; un clic ne montre que ce qui manque dans le quartier (les filtres reviennent au second clic) et propose une tournée limitée à lui ; mini-carte, itinéraire et suivi de collecte s'y limitent aussi. Sur la grande carte vue de loin, nom et pourcentage de chaque quartier (réglage « Quartiers sur la carte », `show_districts`). À la manette, ligne « Quartier » du menu en jeu. MapGenie ne donne que le centre de ses lieux : `data/districts.txt` corrige un objet rangé chez le voisin.
+- Mini-carte, icônes du mod : la fenêtre n'est plus redessinée qu'au plus 20 fois par seconde en conduite (environ 138 avant, mesuré en jeu : 11 % des images du jeu en 3440 x 1440) ; un objet coché ou la mini-carte qui disparaît n'attendent pas. Les repères du jeu sous VISE restent conseillés (aucune perte mesurée).
+- Touche `O` : les objets affichés sur la carte ne se recachent plus quand on la ferme (sous VISE).
+
+### Restauration et ReShade (1.38)
+
+- Restaurer sa progression : réglages, section « Synchronisation avec le jeu », ligne « Restaurer ma progression » : les copies quotidiennes de `LeonidaMap\backups` (les cinq dernières), avec le nombre de marqueurs trouvés et l'écart avec maintenant. Deux clics sur une copie la remettent en place aussitôt, sans relancer le jeu ; la progression d'avant est mise de côté et apparaît dans la liste (les trois dernières). Ce que le jeu dit trouvé est recoché au lancement suivant si la synchronisation est activée.
+- ReShade (signalement 21) : avec ReShade, le menu se refermait après une ou deux secondes et aucune icône ne s'affichait. Détection par l'export `ReShadeVersion` d'un module du processus du jeu, quel que soit le nom de son fichier (`reshade.h`, `loadedModuleExports`) ; le mod copie alors son image dans la fenêtre, comme sous Wine (voir Copie d'image ci-dessus). `overlay_copy` dans le `.ini` : `1` toujours, `0` jamais pour ReShade (seulement sans DirectComposition), sans la ligne seulement avec ReShade. Confirmé en jeu par realwhoissky, ReShade activé.
+
 ## Reprendre ce qui a été collecté avant le mod
 
 Le jeu ne connaît les objets que par un code interne, sans position. `data/game_items.txt` relie ces codes aux marqueurs MapGenie, avec des règles vérifiées chacune en jeu sur des points déjà cochés à la main :

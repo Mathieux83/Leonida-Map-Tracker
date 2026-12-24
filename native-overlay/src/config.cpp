@@ -6,6 +6,7 @@
 #include "safe_file.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -27,6 +28,39 @@ std::string toLower(std::string s) {
     return s;
 }
 
+// atoi/atof overflow is undefined and garbage silently reads as 0: parse strictly,
+// keep the current value when the text is not a number, clamp what is.
+int parseIntClamped(const std::string& v, int lo, int hi, int fallback) {
+    char* end = nullptr;
+    const long n = std::strtol(v.c_str(), &end, 10);
+    if (end == v.c_str() || *end != '\0') return fallback;
+    return static_cast<int>(std::clamp<long>(n, lo, hi));  // ERANGE gives LONG_MIN/MAX: clamped
+}
+
+double parseDoubleClamped(const std::string& v, double lo, double hi, double fallback) {
+    char* end = nullptr;
+    const double n = std::strtod(v.c_str(), &end);
+    if (end == v.c_str() || *end != '\0' || std::isnan(n)) return fallback;
+    return std::clamp(n, lo, hi);
+}
+
+float parseFloatClamped(const std::string& v, float lo, float hi, float fallback) {
+    return static_cast<float>(parseDoubleClamped(v, lo, hi, fallback));
+}
+
+// "a b ..." as finite doubles, the whole value and nothing else.
+bool parseDoubles(const std::string& v, double* out, int count) {
+    const char* p = v.c_str();
+    for (int i = 0; i < count; ++i) {
+        char* end = nullptr;
+        out[i] = std::strtod(p, &end);
+        if (end == p || !std::isfinite(out[i])) return false;
+        p = end;
+    }
+    while (*p == ' ' || *p == '\t') ++p;
+    return *p == '\0';
+}
+
 bool parseBool(const std::string& v, bool def) {
     std::string l = toLower(trim(v));
     if (l == "1" || l == "true" || l == "yes" || l == "on") return true;
@@ -42,8 +76,10 @@ UINT Config::parseKeyName(const std::string& name, UINT fallback) {
     if (u.size() == 1 && ((u[0] >= 'A' && u[0] <= 'Z') || (u[0] >= '0' && u[0] <= '9'))) {
         return static_cast<UINT>(u[0]);
     }
-    if (u.size() >= 2 && u[0] == 'F') {
-        int n = std::atoi(u.c_str() + 1);
+    if (u.size() >= 2 && u[0] == 'F' &&
+        std::all_of(u.begin() + 1, u.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+        int n = 0;
+        for (size_t i = 1; i < u.size() && n <= 12; ++i) n = n * 10 + (u[i] - '0');
         if (n >= 1 && n <= 12) return static_cast<UINT>(VK_F1 + n - 1);
     }
     if (u == "HOME") return VK_HOME;
@@ -53,7 +89,9 @@ UINT Config::parseKeyName(const std::string& name, UINT fallback) {
     if (u == "TAB") return VK_TAB;
     if (u == "DELETE" || u == "DEL") return VK_DELETE;
     if (u.rfind("0X", 0) == 0) {
-        return static_cast<UINT>(std::strtoul(u.c_str() + 2, nullptr, 16));
+        char* end = nullptr;
+        const unsigned long vk = std::strtoul(u.c_str() + 2, &end, 16);
+        if (end != u.c_str() + 2 && *end == '\0' && vk <= 0xFF) return static_cast<UINT>(vk);
     }
     return fallback;
 }
@@ -201,8 +239,6 @@ bool Config::load(const std::filesystem::path& iniPath) {
             ++known;
             continue;
         }
-        // "nan" or "inf" written by hand would pass through the bounds below
-        if (const std::string l = toLower(v); l.find("nan") != std::string::npos || l.find("inf") != std::string::npos) continue;
         ++known;
         if (k == "ui_language" || k == "language") {
             uiLanguage = normalizeLanguage(v);
@@ -230,39 +266,41 @@ bool Config::load(const std::filesystem::path& iniPath) {
         } else if (k == "minimap_size") {
             minimapSize = toLower(v) == "large" ? MinimapSize::Large : MinimapSize::Normal;
         } else if (k == "minimap_rect_x") {
-            minimapRectX = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.0f, 1.0f);
+            minimapRectX = parseFloatClamped(v, 0.0f, 1.0f, minimapRectX);
         } else if (k == "minimap_rect_y") {
-            minimapRectY = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.0f, 1.0f);
+            minimapRectY = parseFloatClamped(v, 0.0f, 1.0f, minimapRectY);
         } else if (k == "minimap_rect_w") {
-            minimapRectW = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.05f, 0.5f);
+            minimapRectW = parseFloatClamped(v, 0.05f, 0.5f, minimapRectW);
         } else if (k == "minimap_rect_h") {
-            minimapRectH = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.05f, 0.5f);
+            minimapRectH = parseFloatClamped(v, 0.05f, 0.5f, minimapRectH);
         } else if (k == "minimap_sway") {
-            float s2[2] = {};
-            if (std::sscanf(v.c_str(), "%f %f", &s2[0], &s2[1]) == 2) {
-                minimapSwayX = std::clamp(s2[0], -0.1f, 0.1f);
-                minimapSwayY = std::clamp(s2[1], -0.1f, 0.1f);
+            double s2[2] = {};
+            if (parseDoubles(v, s2, 2)) {
+                minimapSwayX = static_cast<float>(std::clamp(s2[0], -0.1, 0.1));
+                minimapSwayY = static_cast<float>(std::clamp(s2[1], -0.1, 0.1));
             }
         } else if (k == "minimap_anchor") {
-            float a2[2] = {};
-            if (std::sscanf(v.c_str(), "%f %f", &a2[0], &a2[1]) == 2) {
-                minimapAnchorX = std::clamp(a2[0], 0.0f, 1.0f);
-                minimapAnchorY = std::clamp(a2[1], 0.0f, 1.0f);
+            double a2[2] = {};
+            if (parseDoubles(v, a2, 2)) {
+                minimapAnchorX = static_cast<float>(std::clamp(a2[0], 0.0, 1.0));
+                minimapAnchorY = static_cast<float>(std::clamp(a2[1], 0.0, 1.0));
             }
         } else if (k == "minimap_view") {
-            float v4[4] = {};
-            if (std::sscanf(v.c_str(), "%f %f %f %f", &v4[0], &v4[1], &v4[2], &v4[3]) == 4 && v4[2] > v4[0] + 0.05f &&
-                v4[3] > v4[1] + 0.05f) {
-                minimapViewX0 = v4[0]; minimapViewY0 = v4[1]; minimapViewX1 = v4[2]; minimapViewY1 = v4[3];
+            double v4[4] = {};
+            if (parseDoubles(v, v4, 4) &&
+                std::all_of(v4, v4 + 4, [](double n) { return n >= -1.0 && n <= 2.0; }) &&
+                v4[2] > v4[0] + 0.05 && v4[3] > v4[1] + 0.05) {
+                minimapViewX0 = static_cast<float>(v4[0]); minimapViewY0 = static_cast<float>(v4[1]);
+                minimapViewX1 = static_cast<float>(v4[2]); minimapViewY1 = static_cast<float>(v4[3]);
             }
         } else if (k == "minimap_icon_scale") {
-            minimapIconScale = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.4f, 2.0f);
+            minimapIconScale = parseFloatClamped(v, 0.4f, 2.0f, minimapIconScale);
         } else if (k == "route_next") {
             routeNext = parseBool(v, true);
         } else if (k == "route_slot") {
-            routeSlot = std::clamp(std::atoi(v.c_str()), 0, 255);
+            routeSlot = parseIntClamped(v, 0, 255, routeSlot);
         } else if (k == "tour_length") {
-            tourLength = std::clamp(std::atoi(v.c_str()), 5, 20);
+            tourLength = parseIntClamped(v, 5, 20, tourLength);
         } else if (k == "pad_menu") {
             padMenu = parseBool(v, true);
         } else if (k == "pad_menu_combo") {
@@ -274,19 +312,19 @@ bool Config::load(const std::filesystem::path& iniPath) {
         } else if (k == "show_districts") {
             showDistricts = parseBool(v, true);
         } else if (k == "search_circle") {
-            searchCircleM = std::clamp(std::atoi(v.c_str()), 0, 500);
+            searchCircleM = parseIntClamped(v, 0, 500, searchCircleM);
         } else if (k == "blip_names") {
             blipNames = parseBool(v, true);
         } else if (k == "vise_icons") {
             viseIcons = parseBool(v, true);
         } else if (k == "minimap_blips") {
-            minimapBlips = std::clamp(std::atoi(v.c_str()), 0, 40);
+            minimapBlips = parseIntClamped(v, 0, 40, minimapBlips);
         } else if (k == "minimap_blip_range") {
-            minimapBlipRange = std::clamp(std::atoi(v.c_str()), 20, 5000);
+            minimapBlipRange = parseIntClamped(v, 20, 5000, minimapBlipRange);
         } else if (k == "minimap_blip_style") {
             if (!v.empty()) minimapBlipStyle = v;
         } else if (k == "cursor_probe") {
-            cursorProbe = std::clamp(std::atoi(v.c_str()), 0, kCursorProbeMax);
+            cursorProbe = parseIntClamped(v, 0, kCursorProbeMax, cursorProbe);
         } else if (k == "overlay_copy") {
             overlayCopy = parseBool(v, false) ? 1 : 0;
         } else if (k == "stat_probe") {
@@ -296,9 +334,9 @@ bool Config::load(const std::filesystem::path& iniPath) {
         } else if (k == "game_sync") {
             gameSync = parseBool(v, true);
         } else if (k == "tracker_x") {
-            trackerX = std::clamp(static_cast<float>(std::atof(v.c_str())), -1.0f, 16384.0f);
+            trackerX = parseFloatClamped(v, -1.0f, 16384.0f, trackerX);
         } else if (k == "tracker_y") {
-            trackerY = std::clamp(static_cast<float>(std::atof(v.c_str())), -1.0f, 16384.0f);
+            trackerY = parseFloatClamped(v, -1.0f, 16384.0f, trackerY);
         } else if (k == "tracker_corner") {
             if (v == "top-left") trackerCorner = 0;
             else if (v == "bottom-left") trackerCorner = 2;
@@ -309,21 +347,21 @@ bool Config::load(const std::filesystem::path& iniPath) {
         } else if (k == "icon_set") {
             for (int i = 0; i < kIconSets; ++i) if (v == iconSetName(i)) iconSet = i;
         } else if (k == "pin_rest") {
-            pinRestSec = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.0f, 5.0f);
+            pinRestSec = parseFloatClamped(v, 0.0f, 5.0f, pinRestSec);
         } else if (k == "ui_scale") {
-            uiScale = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.8f, 1.5f);
+            uiScale = parseFloatClamped(v, 0.8f, 1.5f, uiScale);
         } else if (k == "icon_scale") {
-            iconScale = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.5f, 2.0f);
+            iconScale = parseFloatClamped(v, 0.5f, 2.0f, iconScale);
         } else if (k == "overlay_opacity") {
-            overlayOpacity = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.3f, 1.0f);
+            overlayOpacity = parseFloatClamped(v, 0.3f, 1.0f, overlayOpacity);
         } else if (k == "menu_opacity") {
-            menuOpacity = std::clamp(static_cast<float>(std::atof(v.c_str())), 0.4f, 1.0f);
+            menuOpacity = parseFloatClamped(v, 0.4f, 1.0f, menuOpacity);
         } else if (k == "minimap_turn_delay_ms") {
-            minimapTurnDelayMs = std::clamp(std::atoi(v.c_str()), -100, 150);
+            minimapTurnDelayMs = parseIntClamped(v, -100, 150, minimapTurnDelayMs);
         } else if (k == "minimap_delay_ms") {
-            minimapDelayMs = std::clamp(std::atoi(v.c_str()), 0, 150);
+            minimapDelayMs = parseIntClamped(v, 0, 150, minimapDelayMs);
         } else if (k == "sync_delay_ms") {
-            syncDelayMs = std::clamp(std::atoi(v.c_str()), -50, 150);
+            syncDelayMs = parseIntClamped(v, -50, 150, syncDelayMs);
         } else if (k == "update_check") {
             updateCheck = parseBool(v, false) ? 1 : 0;
         } else if (k == "minimap_asked") {
@@ -337,19 +375,9 @@ bool Config::load(const std::filesystem::path& iniPath) {
         } else if (k == "auto_sync") {
             autoSync = parseBool(v, false);
         } else if (k == "offset_wx") {
-            offsetWx = std::clamp(std::atof(v.c_str()), -500.0, 500.0);
+            offsetWx = parseDoubleClamped(v, -500.0, 500.0, offsetWx);
         } else if (k == "offset_wy") {
-            offsetWy = std::clamp(std::atof(v.c_str()), -500.0, 500.0);
-        } else if (k == "cal_ax") {
-            double val = std::atof(v.c_str());
-            if (std::fabs(val) > 1e-9) cal.ax = val;
-        } else if (k == "cal_bx") {
-            cal.bx = std::atof(v.c_str());
-        } else if (k == "cal_ay") {
-            double val = std::atof(v.c_str());
-            if (std::fabs(val) > 1e-9) cal.ay = val;
-        } else if (k == "cal_by") {
-            cal.by = std::atof(v.c_str());
+            offsetWy = parseDoubleClamped(v, -500.0, 500.0, offsetWy);
         } else {
             --known;
         }
@@ -488,8 +516,7 @@ bool Config::save(const std::filesystem::path& iniPath) const {
     f << "[calibration]\n";
     char buf[256];
     std::snprintf(buf, sizeof(buf),
-                  "offset_wx=%.2f\noffset_wy=%.2f\ncal_ax=%.12e\ncal_bx=%.10f\ncal_ay=%.12e\ncal_by=%.10f\n",
-                  offsetWx, offsetWy, cal.ax, cal.bx, cal.ay, cal.by);
+                  "offset_wx=%.2f\noffset_wy=%.2f\n", offsetWx, offsetWy);
     f << buf;
     std::string content;
     for (const char c : f.str()) {
