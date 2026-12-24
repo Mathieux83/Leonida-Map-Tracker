@@ -1022,7 +1022,8 @@ void OverlayWindow::threadMain() {
                     const MinimapIconRule* rule = iconRules.match(n.category ? n.category->name : std::string(),
                                                                   n.group ? n.group->name : std::string());
                     SharedBridge::MinimapTarget t;
-                    t.id = std::hash<std::string>{}(n.progressKey);
+                    t.markerId = std::hash<std::string>{}(n.progressKey);
+                    t.id = t.markerId;
                     if (viseOn && viseAtlasRead && n.category && n.category->ownRect.valid()) {
                         const std::string name = viseIconName(atlasName, n.category->name);
                         auto& icon = viseIcons[name];

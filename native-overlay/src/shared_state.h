@@ -116,7 +116,8 @@ struct SharedBridge {
     // Minimap blips: the overlay thread publishes the nearest uncollected
     // markers, the script thread keeps one game blip on each.
     struct MinimapTarget {
-        uint64_t id = 0;
+        uint64_t markerId = 0;  // the collectible, regardless of theme and search circle
+        uint64_t id = 0;        // its current appearance
         double wx = 0.0;
         double wy = 0.0;
         uint32_t style = 0;   // style hash, 0: the default style
