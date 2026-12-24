@@ -45,6 +45,7 @@ struct Config {
     int tourLength = 10;    // stops of a tour (Shift + Route key), 5 to 20
     bool padMenu = true;    // the controller menu while playing (pad_menu.h)
     int padMenuCombo = 0;   // its shortcut, PadCombo: R3 + down, up, left, right, or L3 + R3
+    bool playstationHid = true;  // direct DS4/DualSense input on the pause map
     // On the game's map, the controller button HELD on the card's marker (map_pad.h, XInput bits; 0 = none):
     // found, as C, and teleport, as G
     uint32_t mapPadCollect = 0x8000;   // Y / triangle

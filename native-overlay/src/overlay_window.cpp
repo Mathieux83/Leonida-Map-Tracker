@@ -85,6 +85,10 @@ void OverlayWindow::start(HINSTANCE hInst, const std::filesystem::path& baseDir,
     m_state.baseDir = baseDir;
     m_state.iniPath = baseDir / "LeonidaNativeMap.ini";
     m_state.cfg.load(m_state.iniPath);
+#ifdef _WIN32
+    if (!m_state.cfg.playstationHid)
+        vh::log("Map pad: playstation_hid=0, skipping direct HID scan, ViceHook and XInput enabled");
+#endif
     m_state.cfg.resolveLanguage(m_state.langDir());
     m_state.texts.load(m_state.langDir(), m_state.cfg.uiLanguage);
 
@@ -1022,7 +1026,8 @@ void OverlayWindow::threadMain() {
                     const MinimapIconRule* rule = iconRules.match(n.category ? n.category->name : std::string(),
                                                                   n.group ? n.group->name : std::string());
                     SharedBridge::MinimapTarget t;
-                    t.id = std::hash<std::string>{}(n.progressKey);
+                    t.markerId = std::hash<std::string>{}(n.progressKey);
+                    t.id = t.markerId;
                     if (viseOn && viseAtlasRead && n.category && n.category->ownRect.valid()) {
                         const std::string name = viseIconName(atlasName, n.category->name);
                         auto& icon = viseIcons[name];

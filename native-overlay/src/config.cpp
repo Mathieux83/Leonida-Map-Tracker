@@ -267,6 +267,8 @@ bool Config::load(const std::filesystem::path& iniPath) {
             padMenu = parseBool(v, true);
         } else if (k == "pad_menu_combo") {
             padMenuCombo = padComboFromName(v, 0);
+        } else if (k == "playstation_hid") {
+            playstationHid = parseBool(v, true);
         } else if (k == "map_pad_collect") {
             mapPadCollect = mapPadButtonFromName(v, 0x8000);
         } else if (k == "map_pad_teleport") {
@@ -455,6 +457,7 @@ bool Config::save(const std::filesystem::path& iniPath) const {
     if (tourLength != 10) f << "tour_length=" << tourLength << "\n";
     f << "pad_menu=" << (padMenu ? 1 : 0) << "\n";
     f << "pad_menu_combo=" << padComboName(padMenuCombo) << "\n";
+    f << "playstation_hid=" << (playstationHid ? 1 : 0) << "\n";
     f << "map_pad_collect=" << mapPadButtonName(mapPadCollect) << "\n";
     f << "map_pad_teleport=" << mapPadButtonName(mapPadTeleport) << "\n";
     if (!showDistricts) f << "show_districts=0\n";

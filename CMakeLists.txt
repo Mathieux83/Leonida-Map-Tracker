@@ -71,3 +71,16 @@ endif()
 target_link_libraries(leonida_native_verify PRIVATE
     user32 gdi32 d3d11 dxgi d2d1 dwrite windowscodecs winmm shell32 ole32
 )
+
+# Standalone tests with mock game and controller APIs.
+if (WIN32)
+    enable_testing()
+    foreach(check IN ITEMS blips map_pad)
+        add_executable(leonida_test_${check} native-overlay/tests/test_${check}.cpp)
+        target_compile_definitions(leonida_test_${check} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        if (MSVC)
+            target_compile_options(leonida_test_${check} PRIVATE /utf-8)
+        endif()
+        add_test(NAME ${check} COMMAND leonida_test_${check})
+    endforeach()
+endif()

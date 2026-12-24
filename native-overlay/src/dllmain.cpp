@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include "blip_tracker.h"
 #include "vise_icons.h"
 #include "game_build.h"
 #include "game_sync.h"
@@ -266,15 +267,6 @@ uint32_t joaat(const std::string& text) {
     return h;
 }
 
-// Minimap blips: one game blip on each of the nearest uncollected markers, created when a
-// marker enters the list and removed when it leaves it.
-struct LiveBlip {
-    int handle = 0;
-    uint64_t targetId = 0;
-    bool keep = false;
-    int area = 0;  // anti-spoiler: the search circle drawn under it, 0: none
-};
-
 void removeBlip(int handle) {
     // REMOVE_BLIP takes the address of the handle and zeroes it
     alignas(16) uint64_t handleSlot[2] = {static_cast<uint32_t>(handle), 0};
@@ -285,18 +277,9 @@ bool blipExists(int handle) {
     return handle != 0 && vh::invoke<int>(vh::natives::ID_DOES_BLIP_EXIST, static_cast<uint64_t>(static_cast<uint32_t>(handle))) != 0;
 }
 
-// A blip and its search circle
-void removeLiveBlip(LiveBlip& b) {
-    if (blipExists(b.handle)) removeBlip(b.handle);
-    if (blipExists(b.area)) removeBlip(b.area);
-    b.handle = 0;
-    b.area = 0;
-}
-
 // What the mod changed in the game. Not inside the script: ViceHook ends it where it waits.
 ActiveTeleport g_teleport;
-std::vector<LiveBlip> g_blips;
-std::vector<int> g_catalogBlips;
+lmap::BlipTracker g_blips;
 lmap::ViseMapIcons g_viseIcons;  // the mod's icons on those blips, under VISE only
 lmap::GpsRoute g_gpsRoute;       // the mod's own route, under VISE 0.9.8+ only
 
@@ -331,11 +314,10 @@ void leaveGame() {
         releaseTeleport(g_teleport);
     }
     g_gpsRoute.clear(gpsRouteOps());
-    for (auto& b : g_blips) removeLiveBlip(b);
-    for (const int handle : g_catalogBlips) if (blipExists(handle)) removeBlip(handle);
-    g_blips.clear();
-    g_catalogBlips.clear();
-    g_viseIcons.releaseAll();  // after their blips
+    g_blips.retireAll();
+    g_blips.retryRemovals();
+    if (g_blips.empty()) g_viseIcons.releaseAll();
+    else vh::log("Minimap blips: owner unavailable at unload, retaining styles for remaining blips");
 }
 
 void scriptLoop() {
@@ -545,7 +527,6 @@ void scriptLoop() {
     const bool probeExtra = vh::nativeAvailable(ID_COLLECTABLE_GET_NUM_TURNED_IN) && vh::nativeAvailable(ID_COLLECTABLE_GET_CATEGORY) &&
                             vh::nativeAvailable(ID_COLLECTABLE_GET_SUBCATEGORY) && vh::nativeAvailable(ID_COLLECTABLE_CATEGORY_GET_NUM_FOUND) &&
                             vh::nativeAvailable(ID_COLLECTABLE_CATEGORY_GET_NUM_COLLECTABLES);
-    std::vector<LiveBlip>& blips = g_blips;
     std::vector<lmap::SharedBridge::MinimapTarget> blipTargets;
     uint64_t blipSeenVersion = 0;
     bool blipFailed = false;
@@ -562,7 +543,6 @@ void scriptLoop() {
         }
         vh::log("Minimap catalog: %zu names to show", catalogNames.size());
     }
-    std::vector<int>& catalogHandles = g_catalogBlips;
     bool catalogShown = false;
     bool catalogActive = false;
     ULONGLONG catalogEndMs = 0;
@@ -571,9 +551,11 @@ void scriptLoop() {
     // The marker's own name on the game's card (blip_text.h), on the known build only: the game calls back into the mod
     const bool hasBlipText = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(lmap::ID_BLIP_SET_TEXT);
     bool blipTextLogged = false;
-    const bool hasBlips = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(ID_BLIP_ADD_FOR_COORDS) &&
-                          vh::nativeAvailable(ID_REMOVE_BLIP) && vh::nativeAvailable(ID_DOES_BLIP_EXIST);
+    const bool hasBlipNatives = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(ID_BLIP_ADD_FOR_COORDS) &&
+                                 vh::nativeAvailable(ID_REMOVE_BLIP) && vh::nativeAvailable(ID_DOES_BLIP_EXIST);
+    const bool hasBlips = hasBlipNatives && vh::nativeAvailable(ID_GET_BLIP_COORDS);
     vh::log("Minimap blips: game natives %s", hasBlips ? "available" : "not available on this build");
+    if (hasBlips) vh::log("Minimap blips: cross-script coordinate checks and removal retries enabled");
     // Anti-spoiler: search circles on the game's maps; without it the blip alone, at the circle's centre
     const bool hasBlipRadius = hasBlips && vh::nativeAvailable(ID_BLIP_ADD_FOR_RADIUS);
     bool blipRadiusLogged = false;
@@ -583,7 +565,7 @@ void scriptLoop() {
                           vh::nativeAvailable(ID_GET_WAYPOINT_COORDS);
     g_bridge.routesAvailable.store(hasRoute, std::memory_order_release);
     // The mod's own route beside the player's destination: VISE 0.9.8 or newer offers it (gps_route.h)
-    bool hasGpsRoute = hasRoute && hasBlips && vh::nativeAvailable(lmap::ID_VISE_START_GPS_ROUTE_TO_BLIP) &&
+    bool hasGpsRoute = hasRoute && hasBlipNatives && vh::nativeAvailable(lmap::ID_VISE_START_GPS_ROUTE_TO_BLIP) &&
                        vh::nativeAvailable(lmap::ID_STOP_ROUTE_IN_GPS_SLOT);
     vh::log("Route: %s", !hasRoute ? "not available on this build"
                          : hasGpsRoute ? "the mod's own GPS route (VISE), beside the player's destination"
@@ -1165,8 +1147,7 @@ void scriptLoop() {
             catalogShown = true;
             catalogActive = true;
             catalogEndMs = GetTickCount64() + 300000;
-            for (auto& b : blips) removeLiveBlip(b);
-            blips.clear();
+            g_blips.retireAll();
             const float z = static_cast<float>(tel.wz);
             for (size_t i = 0; i < catalogNames.size() && i < 48; ++i) {
                 const int ring = static_cast<int>(i / 12);
@@ -1185,7 +1166,7 @@ void scriptLoop() {
                 const bool isStyle = name.rfind("blip_style_", 0) == 0;
                 const int handle = vh::invoke<int>(ID_BLIP_ADD_FOR_COORDS,
                                                    static_cast<uint64_t>(isStyle ? joaat(name) : defaultStyle), pos);
-                const bool exists = blipExists(handle);
+                const bool exists = handle != 0;
                 if (exists && !isStyle && hasBlipSprite) {
                     vh::invoke<void>(ID_SET_BLIP_SPRITE, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
                                      static_cast<uint64_t>(joaat(name)), spriteFlag);
@@ -1194,48 +1175,29 @@ void scriptLoop() {
                     vh::invoke<void>(ID_SET_BLIP_LABEL_KEY, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
                                      static_cast<uint64_t>(label));
                 }
-                if (exists) catalogHandles.push_back(handle);
+                if (exists) g_blips.track(i, 0, pos, handle);
                 vh::log("Minimap catalog: ring %d (%.0f m), %d o'clock: %s flag=%llu label=%08X -> handle=%d exists=%d",
                         ring + 1, radius, clock == 0 ? 12 : clock, name.c_str(),
                         static_cast<unsigned long long>(spriteFlag), label, handle, exists ? 1 : 0);
             }
         }
         if (catalogActive && GetTickCount64() >= catalogEndMs) {
-            for (int handle : catalogHandles) {
-                if (blipExists(handle)) removeBlip(handle);
-            }
-            catalogHandles.clear();
+            g_blips.retireAll();
             catalogActive = false;
             blipSeenVersion = ~0ull;  // redraw the usual blips at once
-            vh::log("Minimap catalog: removed");
+            vh::log("Minimap catalog: cleanup requested");
         }
 
         // 6b. Usual blips on the nearest uncollected markers
-        if (hasBlips && !blipFailed && !catalogActive && pedValidTicks > 120 && !tel.screenFadedOut &&
-            g_bridge.takeMinimapTargets(blipSeenVersion, blipTargets)) {
+        const bool canUpdate = hasBlips && tel.valid && !tel.screenFadedOut;
+        const bool newTargets = canUpdate && !catalogActive && pedValidTicks > 120 &&
+                                g_bridge.takeMinimapTargets(blipSeenVersion, blipTargets);
+        if (newTargets) g_blips.refresh(blipTargets);
+        if (canUpdate) g_blips.retryRemovals();
+        if (newTargets && !blipFailed) {
             const float z = static_cast<float>(tel.wz);
-            std::vector<bool> targetDone(blipTargets.size(), false);
-            for (auto& b : blips) {
-                b.keep = false;
-                // A blip the game dropped by itself (another save loaded) is simply forgotten
-                if (!blipExists(b.handle)) {
-                    removeLiveBlip(b);
-                    continue;
-                }
-                for (size_t i = 0; i < blipTargets.size(); ++i) {
-                    if (!targetDone[i] && blipTargets[i].id == b.targetId) {
-                        targetDone[i] = true;
-                        b.keep = true;
-                        break;
-                    }
-                }
-                if (!b.keep) removeLiveBlip(b);
-            }
-            blips.erase(std::remove_if(blips.begin(), blips.end(), [](const LiveBlip& b) { return b.handle == 0; }),
-                        blips.end());
-            for (size_t i = 0; i < blipTargets.size(); ++i) {
-                if (targetDone[i]) continue;
-                const auto& target = blipTargets[i];
+            for (const auto& target : blipTargets) {
+                if (g_blips.occupied(target.markerId)) continue;
                 const vh::Vector3 pos{static_cast<float>(target.wx), static_cast<float>(target.wy), z, 0.0f};
                 uint32_t style = target.style != 0 ? target.style : defaultStyle;
                 // Under VISE, a style of the mod's own that draws its icon
@@ -1250,7 +1212,6 @@ void scriptLoop() {
                 if (target.radius > 0.0f && hasBlipRadius) {
                     area = vh::invoke<int>(ID_BLIP_ADD_FOR_RADIUS, static_cast<uint64_t>(kSearchAreaStyle), pos,
                                            target.radius, static_cast<uint64_t>(0));
-                    if (!blipExists(area)) area = 0;
                     if (!blipRadiusLogged) {
                         blipRadiusLogged = true;
                         vh::log("Minimap blips: search circle of %.0f m at (%.0f, %.0f) -> handle=%d", target.radius, pos.x,
@@ -1258,12 +1219,13 @@ void scriptLoop() {
                     }
                 }
                 int handle = vh::invoke<int>(ID_BLIP_ADD_FOR_COORDS, static_cast<uint64_t>(style), pos);
-                bool exists = blipExists(handle);
-                if (!exists && style != defaultStyle) {
+                if (!handle && style != defaultStyle) {
                     // A style this build does not know: fall back to the default one
                     handle = vh::invoke<int>(ID_BLIP_ADD_FOR_COORDS, static_cast<uint64_t>(defaultStyle), pos);
-                    exists = blipExists(handle);
                 }
+                // Track even a lone circle so it can be retired if both styles failed.
+                g_blips.track(target.markerId, target.id, pos, handle, area);
+                const bool exists = handle != 0;
                 const bool setSprite = exists && !ownStyle && target.sprite != 0 && hasBlipSprite;
                 if (setSprite) {
                     vh::invoke<void>(ID_SET_BLIP_SPRITE, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
@@ -1287,16 +1249,14 @@ void scriptLoop() {
                             target.label, ownStyle ? " icon=" : "", ownStyle ? target.iconName.c_str() : "");
                 }
                 if (!exists) {
-                    if (area) removeBlip(area);
                     blipFailed = true;
                     vh::log("Minimap blips: the game refused the blip, feature stopped for this session");
                     break;
                 }
-                blips.push_back({handle, target.id, true, area});
             }
         }
 
-        g_bridge.liveBlips.store(static_cast<int>(blips.size()), std::memory_order_relaxed);
+        g_bridge.liveBlips.store(catalogActive ? 0 : g_blips.liveCount(), std::memory_order_relaxed);
         vh::wait(0);
     }
 
