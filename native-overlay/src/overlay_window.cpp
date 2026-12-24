@@ -488,6 +488,25 @@ void OverlayWindow::syncToGameWindow() {
     }
     if (!shouldShow) return;
 
+    // The game's window can come back in front of the overlay (a game that sets itself "always on top" when it
+    // takes the focus back, after Alt+Tab or the mod's menu): the icons are drawn but hidden behind it (#24).
+    // Looked at four times a second; the menu open, the overlay has the focus and is in front already.
+    if (!m_state.menuOpen && m_gameHwnd != m_hwnd) {
+        const ULONGLONG nowMs = GetTickCount64();
+        if (nowMs >= m_frontCheckMs) {
+            m_frontCheckMs = nowMs + 250;
+            if (!windowAbove(m_hwnd, m_gameHwnd)) {
+                SetWindowPos(m_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                if (m_frontLogs < 5) {
+                    ++m_frontLogs;
+                    const bool gameTopmost = (GetWindowLongPtrW(m_gameHwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+                    vh::log("Overlay: was behind the game's window, put back in front (game window always on top: %s, now in front: %s)",
+                            gameTopmost ? "yes" : "no", windowAbove(m_hwnd, m_gameHwnd) ? "yes" : "no");
+                }
+            }
+        }
+    }
+
     RECT cr{};
     if (!GetClientRect(m_gameHwnd, &cr)) return;
     POINT tl{cr.left, cr.top};

@@ -22,4 +22,14 @@ inline void applyOverlayStyle(HWND hwnd, bool menuOpen, bool copied = false) {
     if (!copied) SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
 }
 
+// Whether `upper` is above `lower` in the desktop's order of windows. The overlay is "always on top", but so
+// is a game that puts itself there when it takes the focus back: the last one to do it wins (#24).
+inline bool windowAbove(HWND upper, HWND lower) {
+    int steps = 0;
+    for (HWND h = GetWindow(lower, GW_HWNDPREV); h && steps < 4096; h = GetWindow(h, GW_HWNDPREV), ++steps) {
+        if (h == upper) return true;
+    }
+    return false;
+}
+
 }  // namespace lmap

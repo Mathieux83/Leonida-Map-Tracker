@@ -7,6 +7,7 @@ Le numéro apparaît dans `mods\ViceHook.log` à la ligne `Initializing LeonidaN
 - **Repères de la mini-carte en double ou qui restaient** (avec VISE). Le jeu pouvait répondre qu'un repère du mod n'existait plus alors qu'il était toujours là : le mod l'oubliait, en posait un second, et l'ancien restait. Le mod reconnaît maintenant ses repères à leur position et réessaie de les retirer plus tard. Par [BJ-Hawk](https://github.com/BJ-Hawk) (#25).
 - **Manettes PlayStation : lecture directe désactivable.** `playstation_hid=0` dans le `.ini` coupe la lecture directe des manettes PlayStation sur la carte, qui pouvait bloquer la carte avec une manette virtuelle. Les manettes passent alors par ViceHook et XInput. Par BJ-Hawk (#25).
 - **Alt+Tab : les touches du mod ne ramènent plus le jeu devant.** Quand une autre fenêtre est au premier plan, les touches du mod (`N`, `O`…) sont ignorées, et un menu resté ouvert se ferme sans reprendre la main au programme où vous êtes. Correctif d'[ENZIAGA](https://github.com/ENZIAGA) (#27).
+- **Icônes disparues après le menu ou un Alt+Tab** (#24). Le mod dessine ses icônes dans une fenêtre posée devant le jeu ; si le jeu se replaçait lui-même devant en reprenant la main, les icônes restaient cachées jusqu'au redémarrage. Le mod vérifie maintenant quatre fois par seconde qu'il est toujours devant, et s'y remet sinon (une ligne `Overlay: was behind the game's window` dans le journal le signale). Cause supposée, pas encore confirmée par la personne qui l'a signalé.
 
 ## 1.39 — 23 décembre 2026
 

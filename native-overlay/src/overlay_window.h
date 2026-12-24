@@ -66,6 +66,8 @@ private:
     int m_height = 720;
     float m_dpi = 96.0f;
     bool m_visible = false;
+    ULONGLONG m_frontCheckMs = 0;      // next look at whether the overlay is still in front of the game (#24)
+    int m_frontLogs = 0;
     bool m_graphicsSeen = false;  // made at least once: if not, this system may never show the overlay
     UINT m_swapChainFlags = 0;
     HANDLE m_frameLatencyWaitable = nullptr;

@@ -1248,6 +1248,12 @@ int main(int argc, char** argv) {
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             under[i] = WindowFromPoint(POINT{20, 20});
         }
+        // A game that puts itself "always on top" comes in front of the overlay: seen, and undone (#24)
+        CHECK(lmap::windowAbove(overlay, game) && !lmap::windowAbove(game, overlay));
+        SetWindowPos(game, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        CHECK(!lmap::windowAbove(overlay, game));
+        SetWindowPos(overlay, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        CHECK(lmap::windowAbove(overlay, game));
         DestroyWindow(overlay);
         // Copy mode (Wine): the picture given by UpdateLayeredWindow, its backdrop black at alpha 1 with the menu open
         HWND copied = CreateWindowExW(lmap::overlayExStyle(false, true), wc.lpszClassName, L"", WS_POPUP,
