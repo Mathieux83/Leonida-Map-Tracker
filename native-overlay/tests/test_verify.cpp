@@ -29,6 +29,7 @@
 #include "../src/game_build.h"
 #include "../src/native_map_cam.h"
 #include "../src/vise_icons.h"
+#include "../src/vise_link.h"
 #include "../src/route_plan.h"
 #include "../src/pad_menu.h"
 #include "../src/search_circle.h"
@@ -128,6 +129,58 @@ int VISE_CALL getOldApi(void* out, uint32_t size) {  // a core whose table ends 
 int VISE_CALL getNoApi(void*, uint32_t) { return 0; }
 }  // namespace fakevise
 
+// VISE on PengVIn: its table comes by message, and goes through a gate closed at shutdown (vise_link.h)
+// Apart from main, whose locals nearly fill the stack.
+int testViseLink() {
+    vise_gameui_api_v1 table{};
+    fakevise::getApi(&table, sizeof(table));
+    const auto message = [](const void* api) {
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "{\"api\":\"0x%llx\",\"ticks\":\"0x10\"}",
+                      static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(api)));
+        return std::string(buf);
+    };
+    CHECK(lmap::viseTableAddress(message(&table)) == reinterpret_cast<uintptr_t>(&table));
+    CHECK(lmap::viseTableAddress("{ \"ticks\": \"0x10\", \"api\": \"0x7F00\" }") == 0x7F00);
+    for (const char* bad : {"", "{}", "{\"api\"", "{\"api\":", "{\"api\":12}", "{\"api\":\"0x\"}", "{\"api\":\"0x7f00", "{\"api\":\"7f00\"}",
+                            "{\"api\":\"0x7g00\"}", "{\"api\":\"0x7f01\"}", "{\"api\":\"0x0\"}", "{\"api\":\"0x10000000000000000\"}"}) {
+        CHECK(lmap::viseTableAddress(bad) == 0);
+    }
+
+    static lmap::ViseLink link;
+    const auto get = +[](void* out, uint32_t size) -> int { return link.copyTable(out, size); };
+    lmap::ViseMapIcons early;
+    CHECK(!link.open() && !early.attachTo(get));  // VISE has not answered
+    CHECK(!link.onReady("{}") && !link.open());
+    vise_gameui_api_v1 old = table;  // a VISE from before the map calls, then one without them
+    old.size = static_cast<uint32_t>(offsetof(vise_gameui_api_v1, map_style_add));
+    CHECK(!link.onReady(message(&old)) && !link.open());
+    old = table;
+    old.map_sprite_add = nullptr;
+    CHECK(!link.onReady(message(&old)) && !link.open());
+
+    CHECK(link.onReady(message(&table)) && link.open() && !link.onReady(message(&table)));
+    lmap::ViseMapIcons icons;
+    lmap::IconPixels cell;
+    cell.width = cell.height = 1;
+    cell.rgba.assign(4, 255);
+    fakevise::calls.clear();
+    CHECK(icons.attachTo(get) && icons.styleFor("linked", cell) != 0);
+    CHECK(fakevise::calls.size() == 2 && fakevise::calls[0].rfind("sprite+ linked", 0) == 0);
+    icons.releaseAll();
+    CHECK(fakevise::calls.size() == 4);
+
+    // Closed: VISE may be gone, nothing reaches it any more, and a late message does not open it again
+    CHECK(icons.styleFor("again", cell) != 0);
+    fakevise::calls.clear();
+    link.close();
+    CHECK(icons.styleFor("late", cell) == 0);
+    icons.releaseAll();
+    CHECK(fakevise::calls.empty() && !link.onReady(message(&table)) && !link.open());
+    std::printf("[PASS] VISE on PengVIn: table taken from its message, used through a gate, never called after closing\n");
+    return 0;
+}
+
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -219,6 +272,8 @@ int main(int argc, char** argv) {
         CHECK(vr.load(tmpIni) && !vr.viseIcons);
     }
     std::printf("[PASS] VISE: icons cut from the atlas, one sprite and style each, within the names, released\n");
+
+    if (testViseLink() != 0) return 1;
 
     // 1. Config INI, ui_language & sync_delay_ms round-trip tests (pure KB/M, no gamepad)
     lmap::Config cfg;
@@ -3962,7 +4017,7 @@ int main(int argc, char** argv) {
         st.cfg.minimapSize = lmap::MinimapSize::Normal;
         lmap::startSetupMinimap(st);
         CHECK(page() == Step::Minimap && !click(lmap::BTN_SETUP_BACK) && lmap::setupPageCount(st) == 1);
-        // Issue 28: the PengVIn build cannot reach VISE, so its Minimap page and its note do not advise VISE
+        // Issue 28: a build that cannot reach VISE does not advise it on the Minimap page nor in the note
         {
             using std::string;
             CHECK(string(lmap::setupPage(Step::Minimap, false, true).text) == "setup.minimap.text" &&

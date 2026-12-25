@@ -79,6 +79,7 @@ R guarded(const char* where, R otherwise, F&& body) {
 
 void onTick(uintptr_t, uint32_t, double, bool) {
     guarded("tick", true, [] {
+        lmap_pv::viseAsk();
         lmap_pv::startScript();
         lmap_pv::onTick();
         return true;
@@ -101,6 +102,7 @@ bool onMouse(uintptr_t, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel) 
 }
 
 void onShutdown(uintptr_t) {
+    lmap_pv::viseClose();
     lmap_pv::runUnloadHandler();
     lmap_pv::releaseWindowFocus();
     // Waits for the overlay thread, up to half a second. PengVIn never unloads a mod's library: what the
@@ -165,6 +167,7 @@ extern "C" __attribute__((visibility("default"))) bool LMAP_ENTRY_NAME(const pen
     callbacks->on_gamepad = nullptr;
     callbacks->shutdown = onShutdown;
 
+    lmap_pv::viseSubscribe();
     DllMain(g_module, DLL_PROCESS_ATTACH, nullptr);
     return true;
 }

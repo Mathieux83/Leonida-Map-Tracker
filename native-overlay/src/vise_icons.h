@@ -11,6 +11,8 @@
 // 64 style names in all. The mod takes a few: one of each per category it shows, up to kMaxNames, and the
 // categories past that keep the game's icons.
 //
+// On PengVIn the same calls come by message from its own VISE (vise_link.h), maybe after the mod has started.
+//
 // All the calls are made on the script thread: VISE refuses its map calls anywhere else.
 #include <windows.h>
 
@@ -26,6 +28,13 @@
 
 namespace lmap {
 
+// Under Windows VISE is there before the plugins it loads; on PengVIn it is another mod, that may start later.
+#ifdef _WIN32
+inline constexpr bool kViseMayComeLater = false;
+#else
+inline constexpr bool kViseMayComeLater = true;
+#endif
+
 class ViseMapIcons {
 public:
     static constexpr int kMaxNames = 40;  // of VISE's 64, for the other mods
@@ -33,10 +42,11 @@ public:
     using GetApiFn = int(VISE_CALL*)(void* out, uint32_t size);
 
     // Finds VISE's core in the game. Cheap; true when it is there and hands out a table with the map calls.
+    // Looked for once, or at each call where VISE may come later.
     bool attach() {
         if (m_tried) return m_ok;
-        m_tried = true;
         HMODULE core = GetModuleHandleW(L"vise_core.dll");
+        m_tried = core != nullptr || !kViseMayComeLater;
         if (!core) return false;
         auto get = reinterpret_cast<GetApiFn>(GetProcAddress(core, "vise_core_get_gameui_api"));
         return attachTo(get);

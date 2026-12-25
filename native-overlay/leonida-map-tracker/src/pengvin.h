@@ -48,6 +48,16 @@ void viceHookKey(uint8_t vk, bool down, uint16_t repeats, uint8_t modifiers);
 void startScript();
 void runUnloadHandler();
 
+// VISE as the mod sees it (vise.cpp): GetModuleHandleW(L"vise_core.dll"), null until VISE has answered, and
+// GetProcAddress on it. Listens from the start, asks once at the first tick, when every mod is loaded; a VISE
+// started later says so by itself. Closed first at shutdown: VISE is not called after that.
+void viseSubscribe();
+void viseAsk();
+void viseClose();
+HMODULE viseModule();
+bool isViseModule(HMODULE module);
+FARPROC viseProc(const char* name);
+
 // Window side (window.cpp): what PengVIn's input callbacks give, turned into the messages of the overlay window
 bool onKey(uint8_t vk, bool down, uint16_t repeats, uint8_t modifiers);
 bool onMouse(uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel);

@@ -24,13 +24,9 @@ struct SetupPage {
     const char* text;
 };
 
-// VISE puts the mod's icons on the game's blips through vise_core.dll, which only the Windows build can
-// reach: the PengVIn build never finds it (issue 28), so its texts must not advise VISE.
-#ifdef _WIN32
+// Whether this build can reach VISE, which puts the mod's icons on the game's blips: through vise_core.dll under
+// Windows, by message on PengVIn (vise_link.h, issue 28). Where it cannot, the texts must not advise VISE.
 inline constexpr bool kViseReachable = true;
-#else
-inline constexpr bool kViseReachable = false;
-#endif
 // The note shown when the mod's own icons are chosen for the minimap.
 inline const char* minimapModNote(bool viseReachable = kViseReachable) {
     return viseReachable ? "input.minimap_mod_experimental" : "input.minimap_mod_experimental_no_vise";

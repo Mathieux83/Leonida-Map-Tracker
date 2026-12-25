@@ -596,10 +596,15 @@ void scriptLoop() {
     bool padMenuLogged = false;
     bool waypointActive = false;
     double waypointWx = 0.0, waypointWy = 0.0;
-    if (hasBlips && g_viseIcons.attach()) {
+    // The targets then come with their icon, and the blips already there are made again with it
+    bool viseAttached = false;
+    const auto lookForVise = [&] {
+        if (viseAttached || !hasBlips || !g_viseIcons.attach()) return;
+        viseAttached = true;
         g_bridge.viseIcons.store(true, std::memory_order_release);
         vh::log("Minimap blips: VISE found, the blips can show the mod's own icons");
-    }
+    };
+    lookForVise();
     std::string viseLoggedError;
     size_t scanCursor = 0;
     bool scanBaselineDone = false;  // first full pass: what was already found before this session
@@ -1271,6 +1276,7 @@ void scriptLoop() {
         }
 
         // 6b. Usual blips on the nearest uncollected markers
+        if constexpr (lmap::kViseMayComeLater) lookForVise();
         const bool canUpdate = hasBlips && tel.valid && !tel.screenFadedOut;
         const bool newTargets = canUpdate && !catalogActive && pedValidTicks > 120 &&
                                 g_bridge.takeMinimapTargets(blipSeenVersion, blipTargets);

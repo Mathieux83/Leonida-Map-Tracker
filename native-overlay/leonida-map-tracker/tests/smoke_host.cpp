@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "pengvin_mod.h"
+#include "../../src/vise/game_ui.hpp"
 
 namespace {
 
@@ -260,6 +261,7 @@ void clearPicture() {
 // Characters no font has, Chinese ones apart; Chinese ones count only if a CJK font was found
 std::atomic<int> g_missingGlyphs{0}, g_missingCjk{0};
 std::atomic<bool> g_noCjkFont{false};
+std::atomic<int> g_viseQueries{0}, g_viseLinked{0}, g_viseRefused{0};
 
 bool isCjk(unsigned long cp) {
     return (cp >= 0x2E80 && cp <= 0x9FFF) || (cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0xFE30 && cp <= 0xFE4F) ||
@@ -269,6 +271,8 @@ bool isCjk(unsigned long cp) {
 void hostLog(uintptr_t, pengvin_log_level_t level, pengvin_utf8_t msg) {
     const std::string text = str(msg);
     std::printf("[log %u] %s\n", level, text.c_str());
+    if (text.find("VISE answered: its map calls can be used") != std::string::npos) ++g_viseLinked;
+    if (text.find("VISE answered without the map calls") != std::string::npos) ++g_viseRefused;
     if (text.find("no CJK font found") != std::string::npos) g_noCjkFont = true;
     const size_t at = text.find("no font has U+");
     if (at != std::string::npos) {
@@ -323,6 +327,42 @@ int32_t runProgram(uintptr_t, const pengvin_program_run_t* run, pengvin_program_
     return 0;
 }
 
+// ---------------------------------------------------------------- events, and a VISE that starts after the mod
+
+pengvin_event_fn g_viseReady = nullptr;
+uintptr_t g_viseReadyUser = 0;
+
+uint64_t eventSubscribe(uintptr_t, pengvin_utf8_t name, pengvin_event_fn fn, uintptr_t user) {
+    if (str(name) != "vise.gameui.ready") return 0;
+    g_viseReady = fn;
+    g_viseReadyUser = user;
+    return 7;
+}
+bool eventUnsubscribe(uintptr_t, uint64_t handle) {
+    if (handle != 7) return false;
+    g_viseReady = nullptr;
+    return true;
+}
+bool eventEmit(uintptr_t, pengvin_utf8_t name, pengvin_utf8_t, uint32_t) {
+    if (str(name) == "vise.gameui.query") ++g_viseQueries;  // nobody answers: VISE is not there yet
+    return true;
+}
+void viseSays(const std::string& payload) {
+    if (g_viseReady) g_viseReady(g_viseReadyUser, PENGVIN_UTF8_LIT("vise.gameui.ready"), utf8(payload));
+}
+std::string viseTable() {
+    static vise_gameui_api_v1 api{};
+    api.size = sizeof(api);
+    api.version = VISE_GAMEUI_API_VERSION;
+    api.map_style_add = [](void*, const vise_gameui_map_style_v1*, uint32_t*) -> vise_status_t { return VISE_ERR_UNAVAILABLE; };
+    api.map_style_remove = [](void*, uint32_t) -> vise_status_t { return VISE_OK; };
+    api.map_sprite_add = [](void*, const vise_gameui_map_sprite_v1*, uint32_t*) -> vise_status_t { return VISE_ERR_UNAVAILABLE; };
+    api.map_sprite_remove = [](void*, uint32_t) -> vise_status_t { return VISE_OK; };
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "{\"api\":\"0x%zx\",\"ticks\":\"0x0\"}", reinterpret_cast<size_t>(&api));
+    return buf;
+}
+
 int failures = 0;
 void check(bool ok, const char* what) {
     std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
@@ -373,6 +413,9 @@ int main(int argc, char** argv) {
     host.audio.clip_play_pcm = playPcm;
     host.audio.clip_stop = clipStop;
     host.programs.run = runProgram;
+    host.events.subscribe = eventSubscribe;
+    host.events.unsubscribe = eventUnsubscribe;
+    host.events.emit = eventEmit;
 
     static pengvin_overlay_t surface{};
     surface.size = sizeof(surface);
@@ -400,6 +443,14 @@ int main(int argc, char** argv) {
     };
     for (int i = 0; i < 120; ++i) frame();
     check(g_meshes == 0 && g_texts == 0, "nothing is drawn while the map and the menu are closed");
+
+    // VISE: asked once, a message that is no table refused, then the table taken once
+    check(g_viseReady != nullptr && g_viseQueries == 1, "the mod listens to VISE and asks for it once");
+    viseSays("{\"api\":\"nothing\"}");
+    check(g_viseRefused == 1 && g_viseLinked == 0, "a message without a table is refused");
+    viseSays(viseTable());
+    viseSays(viseTable());
+    check(g_viseLinked == 1, "VISE's table is taken, once");
 
     // The menu key: N, as ViceHook's keyboard handler and the key state both see it
     auto pressMenuKey = [&] {
@@ -456,6 +507,7 @@ int main(int argc, char** argv) {
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     std::printf("shutdown took %.0f ms\n", ms);
     check(ms < 1500, "the mod stops quickly");
+    check(g_viseReady == nullptr, "the mod no longer listens to VISE");
     check(g_missingGlyphs == 0, "every character drawn has a glyph");
     if (g_noCjkFont) std::printf("no CJK font: %d Chinese character(s) without a glyph not counted\n", g_missingCjk.load());
     else check(g_missingCjk == 0, "every Chinese character drawn has a glyph");

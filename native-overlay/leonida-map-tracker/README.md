@@ -17,6 +17,7 @@ Windows they call is done with PengVIn's interface (`src/`):
 | ViceHook's script, `scriptWait` | a PengVIn fiber on the script thread, `fibers.wait` |
 | ViceHook's natives (`nativeInit`, `nativePush64`, `nativeCall`) | `natives.invoke` |
 | ViceHook's keyboard handler, `blockGameInput`, pad, notifications, log | `on_key`, `input.block_title`, `input.pad_state`, `toast`, `log` |
+| VISE's `vise_core.dll` (`vise_core_get_gameui_api`), for the mod's icons on the game's blips | the VISE of PengVIn's mod catalogue, optional: its table comes over PengVIn's events (`vise.gameui.query`, answered by `vise.gameui.ready`; `src/vise.cpp`, `../src/vise_link.h`). Not the `libvise_core.so` of VISE's own Linux bundle, which does not hand out that table |
 | `__try` / `__except` around reads of the game's memory | `memory_ext.run_guarded` |
 | the overlay window and its messages | the overlay window takes PengVIn's exclusive input focus while the menu is open; keys, typed text, mouse and wheel become its messages |
 | Direct2D drawing, DirectWrite text, WIC pictures, the swap chain | each frame is recorded as triangles in output pixels (with a one-pixel fading edge for antialiasing) and text boxes; `Present` hands it to PengVIn's overlay callback, which draws it with `draw_mesh`; pictures become canvases, in halved sizes for icons drawn small |
@@ -67,8 +68,8 @@ in the launcher's **Mods** tab.
 
 The smoke test starts the mod without the game in English, French, Russian and Chinese (it follows `LANG` on
 its first start), opens its menu with `N`, checks that it draws its text with its own fonts and has a glyph for
-every character (Chinese ones only when `fc-match` finds a CJK font), takes and gives back the input focus and
-stops in time. It leaves the menu as drawn in `build/smoke_menu.rgba` (English) and `build/smoke_menu-fr.rgba`,
+every character (Chinese ones only when `fc-match` finds a CJK font), takes and gives back the input focus, finds a
+stand-in for VISE that starts after it, and stops in time. It leaves the menu as drawn in `build/smoke_menu.rgba` (English) and `build/smoke_menu-fr.rgba`,
 `-ru`, `-zh` (1920×1080 RGBA: `magick -size 1920x1080 -depth 8 rgba:build/smoke_menu.rgba menu.png`).
 
 ## Licences
