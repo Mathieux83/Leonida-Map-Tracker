@@ -374,3 +374,4 @@ input.note_original = Note d’origine remise
 input.placed_here = Marqueur mis là où tu étais
 input.placed_original = Marqueur remis à sa position d’origine
 survey.moved = Marqueur précisé (%.0f m)
+ui.note_resume = Reprendre ma note

@@ -477,12 +477,14 @@ int testMarkerEdits() {
     MarkerEdits late;
     CHECK(late.load(path, 0) == FileRead::Locked);
     late.edit("mg:5").note = "five";
-    late.edit("mg:2").note = "newer";
-    CHECK(!late.save());
+    MarkerEdit& moved2 = late.edit("mg:2");  // a place only: its note is in the file, not known yet
+    moved2.hasPlace = true;
+    moved2.x = 1.0;
+    CHECK(late.locked() && !late.save() && !late.retry());
     CloseHandle(held);
-    late.retry();
+    CHECK(late.retry() && !late.locked() && late.find("mg:1") && !late.retry());
     MarkerEdits c;
-    CHECK(c.load(path) == FileRead::Read && c.all().size() == 4 && c.find("mg:2")->note == "newer" && *c.find("mg:1") == place);
+    CHECK(c.load(path) == FileRead::Read && c.all().size() == 4 && c.find("mg:2")->note == note.note && c.find("mg:2")->hasPlace && c.find("mg:2")->mainPhoto == "x-0.jpg" && *c.find("mg:1") == place);
     b.retry();
     CHECK(c.load(path) == FileRead::Read && c.find("mg:4") && c.find("mg:1"));
 
@@ -491,6 +493,10 @@ int testMarkerEdits() {
     MarkerEdits d;
     CHECK(d.load(path) == FileRead::Read && d.find("mg:1") && *d.find("mg:1") == place);
     CHECK(std::filesystem::exists(withSuffix(path, L".damaged")));
+    d.edit("mg:6").note = "six";
+    CHECK(d.save());
+    MarkerEdits kept;  // the copy is a good one again
+    CHECK(kept.load(withSuffix(path, L".bak")) == FileRead::Read && *kept.find("mg:1") == place);
     std::printf("[PASS] Cards file\n");
     return 0;
 }
@@ -528,10 +534,10 @@ int testTextBox() {
     t.caretAt(3);
     t.backspace();
     CHECK(t.text() == L"ab" && t.caret() == 1);
-    t.set(std::wstring(999, L'x') + palm);
-    CHECK(t.text().size() == 999);  // half of it would fit
+    t.set(std::wstring(TextBox::kMax - 1, L'x') + palm);
+    CHECK(t.text().size() == TextBox::kMax - 1);  // half of it would fit
     t.insert(palm.substr(0, 1));
-    CHECK(t.text().size() == 999);
+    CHECK(t.text().size() == TextBox::kMax - 1);
     t.insert(L"yz");
     CHECK(t.text().size() == TextBox::kMax && t.text().back() == L'y');
     t.insert(L"more");
@@ -656,7 +662,15 @@ int testMovedMarkers(const std::filesystem::path& assets) {
         return std::find(hits.begin(), hits.end(), ref.index) != hits.end();
     };
     CHECK(seenAt(before.wx, before.wy));
-    for (const double away : {900.0, 90000.0}) {  // another cell; outside the grid
+    {   // Nonsense in the file: the data's place
+        MarkerEdits edits;
+        MarkerEdit& e = edits.edit(key);
+        e.hasPlace = true;
+        e.x = 1e12;
+        data.applyEdits(edits);
+        CHECK(!data.getMarker(ref)->moved && data.getMarker(ref)->wx == before.wx);
+    }
+    for (const double away : {900.0, 1900.0}) {  // other cells
         MarkerEdits edits;
         MarkerEdit& e = edits.edit(key);
         e.hasPlace = true;
@@ -745,7 +759,7 @@ int testSurveyDesk(const std::filesystem::path& assets) {
     desk.tick(st, bridge, tel, items, nullptr);
     bridge.pushPickup({4, 6, 0, tel, GetTickCount64()});
     desk.tick(st, bridge, tel, items, nullptr);
-    desk.stop();
+    desk.stop(st);
     const auto all = SurveyStore(st.baseDir / "releves").readAll();
     CHECK(all.size() == 4);  // the key's at once, the others once the mod stops
     CHECK(all[1].hash == card->hash && all[1].marker == card->progressKey && all[1].link == MarkerLink::Exact && all[1].z == 12.5 && !all[1].byKey);
@@ -784,6 +798,24 @@ int testSurveyDesk(const std::filesystem::path& assets) {
         CHECK(s2->edits.save());
         s2 = std::make_unique<OverlayAppState>();
         CHECK(again(*s2) == 0 && !s2->data.getMarker(s2->data.refOf(trading->progressKey))->moved);
+    }
+
+    // The file of what the player decided held as the mod starts: nothing decided for them, shown once it is read
+    {
+        const auto fiches = st.baseDir / "releves" / "fiches.json";
+        HANDLE held = CreateFileW(fiches.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        CHECK(held != INVALID_HANDLE_VALUE);
+        auto s3 = std::make_unique<OverlayAppState>();
+        s3->baseDir = st.baseDir;
+        CHECK(s3->data.loadAll(assets));
+        SurveyDesk d;
+        d.init(*s3, items);
+        CHECK(s3->edits.locked() && !s3->data.getMarker(s3->data.refOf(trading->progressKey))->moved);
+        CloseHandle(held);
+        d.tick(*s3, bridge, tel, items, nullptr);
+        CHECK(!s3->edits.locked() && s3->edits.find(trading->progressKey)->original);
+        CHECK(!s3->data.getMarker(s3->data.refOf(trading->progressKey))->moved);
+        d.stop(*s3);
     }
 
     // The photo key's marker: found or not, within reach, of the source shown

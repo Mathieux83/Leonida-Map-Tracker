@@ -1180,7 +1180,7 @@ void OverlayWindow::threadMain() {
     }
 
     m_state.data.retryProgressSave();
-    m_surveys.stop();
+    m_surveys.stop(m_state);
     if (shortWait) CloseHandle(shortWait);
     PlaySoundW(nullptr, nullptr, 0);
     if (m_state.menuOpen) setMenuMode(false);
@@ -1283,7 +1283,7 @@ LRESULT OverlayWindow::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         case WM_KEYDOWN:
             if (m_state.menuOpen && m_bridge) {
                 const bool repeat = (lParam & (1 << 30)) != 0;
-                if (repeat && !repeatsWhileHeld(wParam) && !m_state.noteEditing) return 0;
+                if (repeat && !(m_state.noteEditing ? wParam != VK_ESCAPE : repeatsWhileHeld(wParam))) return 0;
                 m_input.onKeyDown(m_state, *m_bridge, m_bridge->readTelemetry(), wParam);
                 return 0;
             }

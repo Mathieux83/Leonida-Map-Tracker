@@ -61,36 +61,69 @@ std::string MarkerEdits::text() const {
     return out + "\n}\n";
 }
 
+void MarkerEdits::take(const std::string& text) {
+    std::unordered_map<std::string, MarkerEdit> there;
+    if (!parse(text, there)) {
+        vh::log("Cards: fiches.json is damaged, the copy of before is taken");
+        std::error_code ec;
+        std::filesystem::copy_file(m_path, withSuffix(m_path, L".damaged"), std::filesystem::copy_options::overwrite_existing, ec);
+        std::string before;
+        there.clear();
+        if (readWholeFile(withSuffix(m_path, L".bak"), before, 0) == FileRead::Read && !parse(before, there)) there.clear();
+        // The next save must not put the damaged file in the place of that copy
+        if (!there.empty()) std::filesystem::copy_file(withSuffix(m_path, L".bak"), m_path, std::filesystem::copy_options::overwrite_existing, ec);
+    }
+    for (auto& [key, old] : there) {
+        MarkerEdit& now = m_edits[key];
+        if (!now.hasPlace && !now.original) {
+            now.hasPlace = old.hasPlace;
+            now.byHand = old.byHand;
+            now.original = old.original;
+            now.x = old.x;
+            now.y = old.y;
+            now.z = old.z;
+            now.survey = old.survey;
+        }
+        if (now.note.empty()) {
+            now.note = old.note;
+            now.noteLanguage = old.noteLanguage;
+            now.noteDate = old.noteDate;
+        }
+        if (now.mainPhoto.empty()) now.mainPhoto = old.mainPhoto;
+    }
+}
+
 FileRead MarkerEdits::load(const std::filesystem::path& path, DWORD waitMs) {
     m_path = path;
     m_edits.clear();
+    m_unsaved = false;
     std::string text;
     const FileRead read = readWholeFile(path, text, waitMs);
     m_locked = read == FileRead::Locked;
-    if (read == FileRead::Absent) {  // gone, its copy is still there: what the player wrote is not lost
-        if (readWholeFile(withSuffix(path, L".bak"), text, 0) == FileRead::Read) parse(text, m_edits);
-        return read;
-    }
-    if (read != FileRead::Read || parse(text, m_edits)) return read;
-    vh::log("Cards: fiches.json is damaged, the copy of before is taken");
-    std::error_code ec;
-    std::filesystem::copy_file(path, withSuffix(path, L".damaged"), std::filesystem::copy_options::overwrite_existing, ec);
-    m_edits.clear();
-    if (readWholeFile(withSuffix(path, L".bak"), text, 0) == FileRead::Read && !parse(text, m_edits)) m_edits.clear();
+    if (read == FileRead::Read) take(text);
+    // Gone, its copy is still there: what the player wrote is not lost
+    if (read == FileRead::Absent && readWholeFile(withSuffix(path, L".bak"), text, 0) == FileRead::Read && !parse(text, m_edits)) m_edits.clear();
+    if (m_locked) vh::log("Cards: fiches.json is held by another program, read later");
     return read;
+}
+
+bool MarkerEdits::retry() {
+    bool justRead = false;
+    if (m_locked) {
+        std::string text;
+        const FileRead read = readWholeFile(m_path, text, 0);
+        if (read == FileRead::Locked) return false;
+        m_locked = false;
+        if (read == FileRead::Read) take(text);
+        justRead = true;
+    }
+    if (m_unsaved) save();
+    return justRead;
 }
 
 bool MarkerEdits::save() {
     m_unsaved = true;
-    if (m_path.empty()) return false;
-    if (m_locked) {  // what it holds first, under what was changed since
-        std::string text;
-        const FileRead read = readWholeFile(m_path, text, 0);
-        if (read == FileRead::Locked) return false;
-        std::unordered_map<std::string, MarkerEdit> there;
-        if (read == FileRead::Read && parse(text, there)) m_edits.merge(there);
-        m_locked = false;
-    }
+    if (m_path.empty() || m_locked) return false;  // retry() reads it first
     if (!writeWholeFile(m_path, text(), true, 3)) return false;
     m_unsaved = false;
     std::erase_if(m_edits, [](const auto& e) { return e.second.empty(); });

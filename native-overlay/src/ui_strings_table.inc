@@ -292,6 +292,7 @@ const UiStringDef kUiStrings[] = {
     {"ui.place_original", L"Original position"},
     {"ui.place_moved", L"refined"},
     {"ui.note_edit", L"Edit the note"},
+    {"ui.note_resume", L"Resume my note"},
     {"ui.note_mine", L"My note"},
     {"ui.note_save", L"Save"},
     {"ui.note_cancel", L"Cancel"},

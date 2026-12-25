@@ -797,8 +797,13 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
             }
             break;
         case BTN_PHOTO_DELETE:
-            if (!std::exchange(st.card.deleteArmed, !st.card.deleteArmed)) break;
             if (st.card.index < static_cast<int>(st.card.photos.size())) {
+                const std::string& photo = st.card.photos[static_cast<size_t>(st.card.index)];
+                if (st.card.deleteArmed != photo) {
+                    st.card.deleteArmed = photo;
+                    break;
+                }
+                st.card.deleteArmed.clear();
                 st.photoToDelete = st.card.photos[static_cast<size_t>(st.card.index)];
                 st.badPhotos.insert(st.photoToDelete);
                 if (const MarkerEdit* e = st.edits.find(st.card.key); e && e->mainPhoto == st.photoToDelete) {
@@ -817,6 +822,7 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
             MarkerEdit& e = st.edits.edit(key);
             e.hasPlace = e.byHand = btnId == BTN_PLACE_HERE;
             e.original = !e.hasPlace;
+            const bool placed = e.hasPlace;
             if (e.hasPlace) {
                 e.x = r->x;
                 e.y = r->y;
@@ -824,7 +830,8 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
                 e.survey = r->id;
             }
             keepEdit(st, key);
-            st.showToast(tr(st, e.hasPlace ? "input.placed_here" : "input.placed_original"), 3.0);
+            if (const MarkerRef ref = st.data.refOf(key); st.routeMarker == ref) routeTo(st, bridge, tel, ref, nullptr);  // the route follows
+            st.showToast(tr(st, placed ? "input.placed_here" : "input.placed_original"), 3.0);
             break;
         }
         case BTN_NOTE_EDIT:
@@ -1498,7 +1505,7 @@ void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, c
     }
     bool onDelete = false;
     for (const auto& btn : st.buttons) onDelete |= btn.id == BTN_PHOTO_DELETE && ptInRect(btn.rect, x, y);
-    if (!onDelete) st.card.deleteArmed = false;
+    if (!onDelete) st.card.deleteArmed.clear();
 
     for (const auto& btn : st.buttons) {
         if (ptInRect(btn.rect, x, y)) {

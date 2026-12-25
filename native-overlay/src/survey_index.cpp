@@ -23,7 +23,7 @@ bool preciseCategory(const Marker& m) {
 Correction correctionFor(const SurveyRecord& r, const Marker& m) {
     if (r.cancelled || r.link == MarkerLink::None || r.marker != m.progressKey) return Correction::None;
     const double away = std::hypot(r.x - m.ox, r.y - m.oy);
-    if (away < kAsGoodM) return Correction::None;
+    if (away < kAsGoodM || away > MapDataStore::kMaxMoveM) return Correction::None;
     const bool sure = !r.byKey && r.link == MarkerLink::Exact && r.onFoot && r.speedMs < kSlowMs && away <= kTooFarM && preciseCategory(m);
     return sure ? Correction::Automatic : Correction::ToConfirm;
 }
