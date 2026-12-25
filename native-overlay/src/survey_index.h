@@ -25,7 +25,8 @@ class SurveyIndex {
 public:
     void load(const std::vector<SurveyRecord>& records);
     void add(const SurveyRecord& r);  // the same id again: takes its place, or takes it away (cancelled)
-    // File names, the one chosen first, then those of the photo key, then the main one of each pickup, then the others
+    // File names, the one chosen first, then those of the photo key, then the main one of each pickup, then the others,
+    // and last those of the photo key taken a few steps away from the pickup
     std::vector<std::string> photos(const std::string& marker, const std::string& main) const;
     // The survey to place the marker by, nullptr: none. The latest one that needs no confirmation, else the latest
     const SurveyRecord* best(const Marker& m) const;

@@ -9,6 +9,7 @@ constexpr int kPrecise[] = {29112, 29113, 29114, 29146, 29167, 29168, 29169, 291
 constexpr double kAsGoodM = 3.0;  // under that the marker is as right as the survey
 constexpr double kTooFarM = 60.0;
 constexpr float kSlowMs = 2.0f;
+constexpr double kSameSpotM = 5.0;  // the photo key pressed at the object, not a few steps away
 
 // From a file anyone can edit: a name of the photos folder, nothing else
 bool plainName(const std::string& s) {
@@ -60,10 +61,17 @@ std::vector<std::string> SurveyIndex::photos(const std::string& marker, const st
         if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(p);
     };
     for (const auto& r : list) if (std::find(r.photos.begin(), r.photos.end(), main) != r.photos.end()) add(main);
+    // Where it was picked up; without that, any photo the player took is the best there is
+    const auto taken = std::find_if(list.rbegin(), list.rend(), [](const SurveyRecord& r) { return !r.byKey; });
+    const auto away = [&](const SurveyRecord& r) {
+        return r.byKey && taken != list.rend() && std::hypot(r.x - taken->x, r.y - taken->y) > kSameSpotM;
+    };
     for (const bool key : {true, false}) {
-        for (auto r = list.rbegin(); r != list.rend(); ++r) if (r->byKey == key && !r->photos.empty()) add(r->photos.front());
+        for (auto r = list.rbegin(); r != list.rend(); ++r) if (r->byKey == key && !away(*r) && !r->photos.empty()) add(r->photos.front());
     }
-    for (auto r = list.rbegin(); r != list.rend(); ++r) for (const auto& p : r->photos) add(p);
+    for (const bool elsewhere : {false, true}) {
+        for (auto r = list.rbegin(); r != list.rend(); ++r) if (away(*r) == elsewhere) for (const auto& p : r->photos) add(p);
+    }
     return out;
 }
 

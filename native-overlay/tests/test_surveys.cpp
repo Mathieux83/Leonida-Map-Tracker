@@ -591,6 +591,14 @@ int testCorrections() {
     CHECK((index.photos(card.progressKey, "1-1.jpg") == Names{"1-1.jpg", "2-0.jpg", "1-0.jpg"}));
     CHECK((index.photos(card.progressKey, "unknown.jpg") == Names{"2-0.jpg", "1-0.jpg", "1-1.jpg"}));
     CHECK(index.withPhoto(card.progressKey, "1-1.jpg")->id == "1" && !index.withPhoto(card.progressKey, "z.jpg"));
+    // The photo key pressed a few steps away, after the pickup (13 m in game): another view, never the main one,
+    // unless the player chose it
+    key.id = "3"; key.x += 13.0; key.photos = {"3-0.jpg"};
+    index.add(key);
+    CHECK((index.photos(card.progressKey, "") == Names{"2-0.jpg", "1-0.jpg", "1-1.jpg", "3-0.jpg"}));
+    CHECK((index.photos(card.progressKey, "3-0.jpg") == Names{"3-0.jpg", "2-0.jpg", "1-0.jpg", "1-1.jpg"}));
+    key.cancelled = true;
+    index.add(key);
     r.cancelled = true;
     index.add(r);
     CHECK(index.best(card)->id == "2");
