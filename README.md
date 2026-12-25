@@ -246,7 +246,8 @@ Il y a des exceptions, données dans le tableau.
 | Opérations illégales (40) et leurs coffres-forts (40) | ✅ pour les lieux que le jeu déclare nettoyés | ✅ tout seul |
 | Variantes d'armes uniques (98) | ✅ quand l'arme est dans l'inventaire du personnage joué | ✅ à l'obtention |
 | Magazines, livres et BD | ✋ à la main | ✅ par le compteur du jeu, le plus proche dans un rayon de 60 m |
-| Art urbain AHOL, montres, météorites, autres paniers, tatouages et coiffures de magazine, lieux WAiNK, découvertes sous-marines, objets sans nom | ✋ à la main, sauf : famille entièrement trouvée (art urbain, montres, tatouages, styles de Lucia, quatre séries de cartes) et objet déjà reconnu une fois par le mod | ✅ le plus proche dans un rayon de 60 m |
+| Lieux WAiNK, découvertes sous-marines, paniers de basket, styles de Jason ; presque tous : art urbain AHOL (103 sur 112), styles de Lucia (13 sur 15), tatouages (13 sur 17) | ✅ au chargement de la partie | ✅ tout seul |
+| Le reste de ces familles, montres, météorites, objets sans nom | ✋ à la main, sauf : montres toutes trouvées, quatre séries de cartes complètes et objet déjà reconnu une fois par le mod | ✅ le plus proche dans un rayon de 60 m |
 | Cascades : sauts acrobatiques, passages sous un pont, vols sur la tranche (372) | ✅ au chargement de la partie | ✅ tout seul |
 | Base jumps (25) | ✋ à la main, sauf tous faits | ✅ le départ le plus proche sur le trajet des deux dernières minutes |
 | Points de méditation | ✋ à la main | ✅ le plus proche dans un rayon de 60 m |
@@ -501,7 +502,8 @@ There are exceptions, given in the table.
 | Illegal operations (40) and their safes (40) | ✅ for the locations the game reports as cleared | ✅ automatically |
 | Unique weapon variants (98) | ✅ when the weapon is in the played character's inventory | ✅ when obtained |
 | Magazines, books and comics | ✋ by hand | ✅ through the game's counter, nearest one within 60 m |
-| AHOL street art, watches, meteorites, other hoops, magazine tattoos and styles, WAiNK spots, underwater discoveries, unnamed items | ✋ by hand, except: whole family found (street art, watches, tattoos, Lucia's styles, four card series) and items the mod has already recognised once | ✅ nearest one within 60 m |
+| WAiNK spots, underwater discoveries, basketball hoops, Jason's styles; nearly all of: AHOL street art (103 of 112), Lucia's styles (13 of 15), tattoos (13 of 17) | ✅ when the save loads | ✅ by itself |
+| The rest of those families, watches, meteorites, unnamed items | ✋ by hand, except: every watch found, four complete card series, and items the mod has already recognised once | ✅ nearest one within 60 m |
 | Stunts: stunt jumps, under the bridge, knife flights (372) | ✅ when the save loads | ✅ automatically |
 | Base jumps (25) | ✋ by hand, unless all done | ✅ nearest take-off along the last two minutes' path |
 | Meditation spots | ✋ by hand | ✅ nearest one within 60 m |

@@ -2530,8 +2530,8 @@ int main(int argc, char** argv) {
         // Position pools: the nearest uncollected marker of the pool, never one already collected
         {
             const auto* ahol = items.pool("ahol");
-            CHECK(ahol != nullptr && ahol->size() == 112);
-            CHECK(items.pool("watch") != nullptr && items.pool("watch")->size() == 34);
+            CHECK(ahol != nullptr && ahol->size() == 9);  // the others have their own marker
+            CHECK(items.pool("watch") != nullptr && items.pool("watch")->size() == 32);
             const lmap::Marker* target = nullptr;
             for (const auto& m : st.data.mapgenie.markers) {
                 if (m.progressKey == ahol->front()) { target = &m; break; }
@@ -3037,8 +3037,8 @@ int main(int argc, char** argv) {
             };
             const std::vector<uint32_t> aholIds = poolHashes("ahol");
             const std::vector<uint32_t> watchIds = poolHashes("watch");
-            CHECK(aholIds.size() == 112 && items.poolItemCount("ahol") == 112);
-            CHECK(watchIds.size() == 34 && items.poolItemCount("watch") == 34);
+            CHECK(aholIds.size() == 9 && items.poolItemCount("ahol") == 9);
+            CHECK(watchIds.size() == 32 && items.poolItemCount("watch") == 32);
             const std::filesystem::path learnedPath = std::filesystem::temp_directory_path() / "leonidanativemap_learned_test.txt";
             std::filesystem::remove(learnedPath);
             {
@@ -3095,14 +3095,20 @@ int main(int argc, char** argv) {
             catchUp.resolve(items, watchAllButOne, caught, nullptr);
             CHECK(caught.empty());
             catchUp.resolve(items, {watchIds.back()}, caught, nullptr);
-            CHECK(caught.size() == 34 && caught == *items.pool("watch"));
+            CHECK(caught.size() == 32 && caught == *items.pool("watch"));
             caught.clear();
             catchUp.resolve(items, watchIds, caught, nullptr);
             CHECK(caught.empty());
             // ...never for a pool with fewer ids than markers
-            CHECK(items.poolItemCount("hoop") < items.pool("hoop")->size());
-            catchUp.resolve(items, poolHashes("hoop"), caught, nullptr);
+            CHECK(items.poolItemCount("reading") < items.pool("reading")->size());
+            catchUp.resolve(items, poolHashes("reading"), caught, nullptr);
             CHECK(caught.empty());
+            // Found before the mod: a scan is ticked at load by its own marker (The Wonder Whale), and a pair
+            // learnt by an older version is no longer looked at
+            CHECK(items.pool("hoop") == nullptr && items.find(0x38DCB1B5u) && items.find(0x38DCB1B5u)->kind == 'c');
+            catchUp.resolve(items, {0x38DCB1B5u}, caught, &learned);
+            CHECK(caught == std::vector<std::string>{"mg:1091716"});
+            caught.clear();
             // A category counter reported without a position means the whole category is found
             uint32_t catId = 0;
             for (const auto& item : items.items()) {

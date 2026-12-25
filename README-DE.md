@@ -170,7 +170,8 @@ Die Ausnahmen stehen in der Tabelle.
 | Illegale Operationen (40) und ihre Tresore (40) | ✅ für Orte, die das Spiel als erledigt meldet | ✅ automatisch |
 | Einzigartige Waffenvarianten (98) | ✅ wenn die Waffe im Inventar der gespielten Figur ist | ✅ beim Erhalt |
 | Magazine, Bücher und Comics | ✋ von Hand | ✅ über den Zähler des Spiels, das nächste im Umkreis von 60 m |
-| Streetart von Ahol, Uhren, Meteoriten, übrige Körbe, Tattoos und Styles aus Magazinen, WAiNK-Locations, Unterwasserentdeckungen, unbenannte Objekte | ✋ von Hand. Ausnahmen: eine ganz gefundene Art (Streetart, Uhren, Tattoos, Lucias Styles, vier Kartenserien) und Objekte, die die Mod schon einmal erkannt hat | ✅ das nächste im Umkreis von 60 m |
+| WAiNK-Locations, Unterwasserentdeckungen, Basketballkörbe, Jasons Styles; fast alle: Streetart von Ahol (103 von 112), Lucias Styles (13 von 15), Tattoos (13 von 17) | ✅ beim Laden des Spielstands | ✅ automatisch |
+| Der Rest dieser Arten, Uhren, Meteoriten, unbenannte Objekte | ✋ von Hand. Ausnahmen: eine ganz gefundene Art (Streetart, Uhren, Tattoos, Lucias Styles, vier Kartenserien) und Objekte, die die Mod schon einmal erkannt hat | ✅ das nächste im Umkreis von 60 m |
 | Stunts: Stuntsprünge, unter der Brücke, Messerflüge (372) | ✅ beim Laden des Spielstands | ✅ automatisch |
 | Basejumps (25) | ✋ von Hand, außer alle sind geschafft | ✅ der nächste Absprungort auf deinem Weg der letzten zwei Minuten |
 | Meditationsorte | ✋ von Hand | ✅ der nächste im Umkreis von 60 m |

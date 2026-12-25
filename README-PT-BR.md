@@ -170,7 +170,8 @@ As exceções estão na tabela.
 | Operações ilegais (40) e seus cofres (40) | ✅ para os locais que o jogo informa como concluídos | ✅ automático |
 | Variantes únicas de armas (98) | ✅ se a arma está no inventário do personagem jogado | ✅ ao receber |
 | Revistas, livros e quadrinhos | ✋ à mão | ✅ pelo contador do jogo, o mais próximo num raio de 60 m |
-| Arte de rua do Ahol, relógios, meteoritos, demais cestas, tatuagens e visuais de revistas, locais do WAiNK, descobertas subaquáticas, itens sem nome | ✋ à mão. Exceções: um tipo encontrado por completo (arte de rua, relógios, tatuagens, visuais da Lucia, quatro séries de cartas) e itens que o mod já reconheceu uma vez | ✅ o mais próximo num raio de 60 m |
+| Locais do WAiNK, descobertas subaquáticas, cestas, visuais do Jason; quase todos: arte de rua do Ahol (103 de 112), visuais da Lucia (13 de 15), tatuagens (13 de 17) | ✅ ao carregar o save | ✅ automático |
+| O resto desses tipos, relógios, meteoritos, itens sem nome | ✋ à mão. Exceções: um tipo encontrado por completo (arte de rua, relógios, tatuagens, visuais da Lucia, quatro séries de cartas) e itens que o mod já reconheceu uma vez | ✅ o mais próximo num raio de 60 m |
 | Acrobacias: saltos acrobáticos, por baixo da ponte, voos de faca (372) | ✅ ao carregar o save | ✅ automático |
 | Saltos de base (25) | ✋ à mão, a não ser que todos estejam feitos | ✅ o ponto de salto mais próximo no seu caminho dos últimos dois minutos |
 | Locais de meditação | ✋ à mão | ✅ o mais próximo num raio de 60 m |

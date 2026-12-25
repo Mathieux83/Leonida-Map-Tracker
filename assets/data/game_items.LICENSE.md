@@ -16,7 +16,8 @@
   own unnamed reading material) were listed by **LootGoblinTracker** by Matotoru,
   <https://github.com/Matotoru/LootGoblinTracker> (`server/unnamed_collectibles.json`).
   They are plain game identifiers; none of that project's code is used.
-- The link from each id to a marker of the map is original to this project.
+- The link from each id to a marker of the map is original to this project; for 338 of them it was made
+  from the places given by the game's own files (`scripts/data/collectable_markers.txt`).
 - `stat_probe.txt` (research tool `stat_probe=1`, written by `scripts/make_stat_probe.py`) lists
   the same Save Garage ids with the statistics they are read from.
 

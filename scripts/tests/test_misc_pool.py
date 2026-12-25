@@ -24,11 +24,11 @@ class MiscPool(unittest.TestCase):
         self.assertEqual([line.split()[2] for line in lines[2:]], ["misc", "style", "watch", "misc", "mg:1", "misc"])
 
     def test_jason_styles_have_as_many_ids_as_markers(self):
-        rows = table()
-        ids = [r[0] for r in rows if r[1:] == ["p", "jason_style"]]
-        markers = [r[2] for r in rows if r[:2] == ["@", "jason_style"]]
-        self.assertEqual((len(ids), len(markers)), (13, 13))
-        self.assertIn("DDC7AB2B", ids)  # Facial Hairstyle - Lumberjack, picked up in game
+        # Each with its own marker since (collectable_markers.txt)
+        category = build.read_categories(ROOT / "scripts/data/collectable_categories.txt")[1]
+        ids = [r[0] for r in table() if r[1] == "c" and category.get(r[0]) == category["DDC7AB2B"]]
+        self.assertEqual(len(ids), 13)
+        self.assertIn(["DDC7AB2B", "c", "mg:1099445"], table())  # Facial Hairstyle - Lumberjack, picked up in game
 
     def test_table_has_no_id_left_in_misc_by_mistake(self):
         category = build.read_categories(ROOT / "scripts/data/collectable_categories.txt")[1]

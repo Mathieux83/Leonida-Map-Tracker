@@ -170,7 +170,8 @@ Wyjątki są w tabeli.
 | Nielegalne operacje (40) i ich sejfy (40) | ✅ dla miejsc, które gra zgłasza jako zaliczone | ✅ automatycznie |
 | Unikalne warianty broni (98) | ✅ gdy broń jest w ekwipunku granej postaci | ✅ przy zdobyciu |
 | Magazyny, książki i komiksy | ✋ ręcznie | ✅ przez licznik gry, najbliższy w promieniu 60 m |
-| Street art Ahola, zegarki, meteoryty, pozostałe kosze, tatuaże i style z magazynów, lokacje WAiNK, odkrycia podwodne, obiekty bez nazwy | ✋ ręcznie. Wyjątki: rodzaj znaleziony w całości (street art, zegarki, tatuaże, style Lucii, cztery serie kart) i obiekty, które mod już raz rozpoznał | ✅ najbliższy w promieniu 60 m |
+| Lokacje WAiNK, odkrycia podwodne, kosze, style Jasona; prawie wszystkie: street art Ahola (103 z 112), style Lucii (13 z 15), tatuaże (13 z 17) | ✅ przy wczytaniu zapisu | ✅ automatycznie |
+| Reszta tych rodzajów, zegarki, meteoryty, obiekty bez nazwy | ✋ ręcznie. Wyjątki: rodzaj znaleziony w całości (street art, zegarki, tatuaże, style Lucii, cztery serie kart) i obiekty, które mod już raz rozpoznał | ✅ najbliższy w promieniu 60 m |
 | Akrobacje: skoki kaskaderskie, pod mostem, przeloty na ostrzu noża (372) | ✅ przy wczytaniu zapisu | ✅ automatycznie |
 | Skoki base (25) | ✋ ręcznie, chyba że wszystkie są zaliczone | ✅ najbliższe miejsce skoku na twojej drodze z ostatnich dwóch minut |
 | Miejsca medytacji | ✋ ręcznie | ✅ najbliższe w promieniu 60 m |

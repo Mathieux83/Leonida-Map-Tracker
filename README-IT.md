@@ -170,7 +170,8 @@ Le eccezioni sono nella tabella.
 | Operazioni illegali (40) e le loro casseforti (40) | ✅ per i luoghi che il gioco segnala come completati | ✅ in automatico |
 | Varianti di armi uniche (98) | ✅ se l'arma è nell'inventario del personaggio giocato | ✅ quando la ottieni |
 | Riviste, libri e fumetti | ✋ a mano | ✅ tramite il contatore del gioco, il più vicino entro 60 m |
-| Street art di Ahol, orologi, meteoriti, altri canestri, tatuaggi e stili dalle riviste, location WAiNK, scoperte subacquee, oggetti senza nome | ✋ a mano. Eccezioni: un tipo trovato per intero (street art, orologi, tatuaggi, stili di Lucia, quattro serie di carte) e oggetti che la mod ha già riconosciuto una volta | ✅ il più vicino entro 60 m |
+| Location WAiNK, scoperte subacquee, canestri, stili di Jason; quasi tutti: street art di Ahol (103 su 112), stili di Lucia (13 su 15), tatuaggi (13 su 17) | ✅ al caricamento del salvataggio | ✅ in automatico |
+| Il resto di questi tipi, orologi, meteoriti, oggetti senza nome | ✋ a mano. Eccezioni: un tipo trovato per intero (street art, orologi, tatuaggi, stili di Lucia, quattro serie di carte) e oggetti che la mod ha già riconosciuto una volta | ✅ il più vicino entro 60 m |
 | Acrobazie: salti acrobatici, sotto il ponte, voli tra i coltelli (372) | ✅ al caricamento del salvataggio | ✅ in automatico |
 | Base jump (25) | ✋ a mano, tranne se li hai fatti tutti | ✅ il punto di lancio più vicino sul tuo percorso degli ultimi due minuti |
 | Luoghi di meditazione | ✋ a mano | ✅ il più vicino entro 60 m |

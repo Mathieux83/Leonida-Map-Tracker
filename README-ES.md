@@ -170,7 +170,8 @@ Las excepciones están en la tabla.
 | Operaciones ilegales (40) y sus cajas fuertes (40) | ✅ para los lugares que el juego da por completados | ✅ automático |
 | Variantes de armas únicas (98) | ✅ si el arma está en el inventario del personaje que juegas | ✅ al obtenerla |
 | Revistas, libros y cómics | ✋ a mano | ✅ con el contador del juego, el más cercano en 60 m a la redonda |
-| Arte urbano de Ahol, relojes, meteoritos, resto de canastas, tatuajes y estilos de revistas, lugares de WAiNK, descubrimientos submarinos, objetos sin nombre | ✋ a mano. Excepciones: un tipo encontrado por completo (arte urbano, relojes, tatuajes, estilos de Lucia, cuatro series de tarjetas) y los objetos que el mod ya ha reconocido alguna vez | ✅ el más cercano en 60 m a la redonda |
+| Lugares de WAiNK, descubrimientos submarinos, canastas, estilos de Jason; casi todos: arte urbano de Ahol (103 de 112), estilos de Lucia (13 de 15), tatuajes (13 de 17) | ✅ al cargar la partida | ✅ automático |
+| El resto de esos tipos, relojes, meteoritos, objetos sin nombre | ✋ a mano. Excepciones: un tipo encontrado por completo (arte urbano, relojes, tatuajes, estilos de Lucia, cuatro series de tarjetas) y los objetos que el mod ya ha reconocido alguna vez | ✅ el más cercano en 60 m a la redonda |
 | Acrobacias: saltos acrobáticos, bajo el puente, vuelos a filo de navaja (372) | ✅ al cargar la partida | ✅ automático |
 | Saltos BASE (25) | ✋ a mano, salvo si están todos hechos | ✅ el punto de salto más cercano a tu camino de los dos últimos minutos |
 | Lugares de meditación | ✋ a mano | ✅ el más cercano en 60 m a la redonda |

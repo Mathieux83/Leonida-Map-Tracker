@@ -264,10 +264,12 @@ Courses : le jeu les compte par code (`raceswon.<code>`, victoires seulement), s
 Aucune fonction du jeu ne donne la position d'un objet à collectionner (vérifié dans la table des natives du build `1794606036` : seules existent les fonctions de comptage et de catégorie). Au chargement, le mod sait donc qu'un objet d'une famille par position est trouvé, sans savoir lequel des marqueurs c'est. Trois cas sont rattrapés :
 
 - **correspondance apprise** : quand un objet de type `p` est coché par proximité à 25 m au plus, le couple code → marqueur est ajouté à `LeonidaMap\learned_items.txt` (à côté de `progress.json`, conservé lors des mises à jour). Aux chargements suivants, si le jeu déclare ce code trouvé, ce marqueur est coché directement ; en cours de partie aussi, sans recherche du plus proche. Un marqueur appris qui n'appartient pas à la famille du code est ignoré. Une ligne fausse peut être supprimée à la main, jeu fermé ;
-- **famille entière** : pour les familles qui ont autant de codes que de marqueurs (art urbain AHOL 112, montres 34, tatouages 17, styles de Lucia 15), quand le jeu déclare tous les codes trouvés, tous les marqueurs sont cochés ;
+- **famille entière** : pour les familles qui ont autant de codes que de marqueurs (depuis les places relevées ci-dessous : art urbain AHOL 9, montres 32, tatouages 4, styles de Lucia 2), quand le jeu déclare tous les codes trouvés, tous les marqueurs sont cochés ;
 - **catégorie entière** : pour un compteur de catégorie (type `n`) dont le total du jeu (`_COLLECTABLE_CATEGORY_GET_NUM_COLLECTABLES`) égale le nombre de marqueurs de la famille (les quatre séries de cartes `cat_*` : 24, 24, 36 et 18), quand le compteur atteint ce total, tous les marqueurs sont cochés. Les magazines (45 objets pour 60 emplacements) ne sont jamais concernés.
 
-Ce qui a été ramassé avant le mod reste donc à cocher à la main tant que la famille n'est pas terminée. Les couples appris pourront être intégrés à `data/game_items.txt` (type `c`) dans une version suivante, pour en faire profiter tout le monde.
+Le reste de ce qui a été ramassé avant le mod est à cocher à la main tant que la famille n'est pas terminée.
+
+**Places relevées dans les fichiers du jeu** (`scripts/data/collectable_markers.txt`, `link_known_markers`) : 338 codes qui se cochaient par position ont maintenant leur marqueur (type `c`) et se cochent au chargement. Le jeu donne la place de ces codes dans `story000.rpf` : `data/metadata/progression/collectibles_story000.zmt` (code, catégorie, position) et les zones `levels/americas/gameshapes/americasstory000.rpf` (code, forme) ; lus avec vicerpf (`convert`). Chaque code est relié au marqueur le plus proche de sa famille (51 m au plus) ; les 50 couples déjà appris en jeu concordent tous, et chaque catégorie du jeu tombe sur une seule catégorie de la carte. Trois couples de 63 à 136 m sont reliés par élimination (seul code et seul marqueur restants). Sans place : météorites, magazines et livres, presque toutes les montres. Cinq codes de la catégorie `C8922BEB` n'ont pas de marqueur sur la carte.
 
 ### Import depuis la sauvegarde du jeu
 
@@ -288,7 +290,7 @@ Règles, vérifiées sur des points déjà cochés à la main :
 - cascades : le code de la sauvegarde a une position exacte dans `places.json` ; marqueur du même type le plus proche (5 sauts sur 5 retrouvés, à 7–62 m) ;
 - épave del Ocio : quatre trouvailles sans nom, cochées d'un bloc avec l'épave quand les quatre sont trouvées (règle aussi appliquée par le mod).
 
-Restent non reliables faute de position ou de nom : lieux WAiNK et découvertes sous-marines déjà faits, art urbain et montres ramassés avant le mod (sauf famille terminée ou correspondance apprise, voir plus haut), véhicules remarquables scannés avant le mod, points de méditation.
+Restent non reliables faute de position ou de nom : montres ramassées avant le mod (sauf famille terminée ou correspondance apprise, voir plus haut), véhicules remarquables scannés avant le mod, points de méditation.
 
 ### Origine des codes
 
