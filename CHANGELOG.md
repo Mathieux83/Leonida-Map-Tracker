@@ -4,6 +4,7 @@ Le numéro apparaît dans `mods\ViceHook.log` à la ligne `Initializing LeonidaN
 
 ## Prochaine version
 
+- **Styles de magazine de Jason : six ne se cochaient pas.** Six des treize coiffures et barbes de Jason, dont « Facial Hairstyle - Lumberjack », étaient rangées par erreur avec les livres et les vêtements : le mod voyait le ramassage mais ne trouvait pas le marqueur. Même correction pour neuf identifiants de météorites. Un objet ramassé avant cette version reste à cocher à la main.
 - **PengVIn : installation par le lanceur réparée.** Sur les PC où Rust n'a pas de version par défaut, le lanceur n'arrivait pas à compiler le mod (« rustup could not choose a version of cargo to run »). Le mod indique maintenant la version à utiliser, celle de PengVIn. Rien ne change sous Windows. Par [gw1337x](https://github.com/gw1337x) (#29).
 - **PengVIn : les icônes du mod sur les repères du jeu, avec VISE** (#28). Le mod joint maintenant le VISE proposé par le lanceur de PengVIn : comme sous Windows, les repères du jeu prennent alors les icônes du mod, sur la mini-carte et sur la grande carte. VISE reste facultatif, et peut démarrer après le mod. Le guide et le mode « Icônes du mod » conseillent donc de nouveau VISE sous PengVIn. Pas encore essayé en jeu. Rien ne change sous Windows.
 

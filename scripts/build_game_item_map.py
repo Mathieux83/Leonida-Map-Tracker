@@ -226,6 +226,39 @@ READING_CATEGORY = "F00DFD81"
 READING_MAP_CATEGORY = "Magazine, Book, or Comic"
 
 
+def read_categories(path):
+    """({game category: number of collectables}, {item id: game category}) of collectable_categories.txt."""
+    totals, item_category = {}, {}
+    for raw in path.read_text(encoding="ascii").splitlines():
+        parts = raw.split()
+        if len(parts) == 3 and parts[0] == "T":
+            totals[parts[1]] = int(parts[2])
+        elif len(parts) == 3 and parts[0] == "I":
+            item_category[parts[1]] = parts[2]
+    return totals, item_category
+
+
+def pool_misc_by_category(lines, item_category):
+    """Move (in place) the unnamed ids of the 'misc' pool to the pool of their game category, when all
+    the other ids of that category belong to one position pool: 6 of Jason's 13 magazine styles have no
+    name, and were looked for among the books and clothes. Returns how many were moved."""
+    others = {}  # game category -> set of (kind, target) of its ids outside 'misc'
+    for line in lines:
+        parts = line.split()
+        if len(parts) == 3 and len(parts[1]) == 1 and parts[0] in item_category and parts[1:] != ["p", "misc"]:
+            others.setdefault(item_category[parts[0]], set()).add((parts[1], parts[2]))
+    moved = 0
+    for index, line in enumerate(lines):
+        parts = line.split()
+        if len(parts) != 3 or parts[1:] != ["p", "misc"]:
+            continue
+        targets = others.get(item_category.get(parts[0]), set())
+        if len(targets) == 1 and next(iter(targets))[0] == "p":
+            lines[index] = "%s p %s" % (parts[0], next(iter(targets))[1])
+            moved += 1
+    return moved
+
+
 def category_counters(path, lines, mapgenie, categories):
     """Lines to append for the game categories that hold more collectables than ids are known.
 
@@ -234,13 +267,8 @@ def category_counters(path, lines, mapgenie, categories):
     counter rises by more than its known ids explain. Also moves (in place) the unnamed reading ids
     from the mixed 'misc' pool to a 'reading' pool made of the reading markers only.
     """
-    totals, item_category = {}, {}
-    for raw in path.read_text(encoding="ascii").splitlines():
-        parts = raw.split()
-        if len(parts) == 3 and parts[0] == "T":
-            totals[parts[1]] = int(parts[2])
-        elif len(parts) == 3 and parts[0] == "I":
-            item_category[parts[1]] = parts[2]
+    totals, item_category = read_categories(path)
+    pool_misc_by_category(lines, item_category)
     marker_category = {"mg:%d" % m["id"]: categories[m["catId"]][1] for m in mapgenie["markers"]}
     pools_present = {line.split()[1] for line in lines if line.startswith("@ ")}
 
