@@ -329,7 +329,7 @@ Les icônes de la mini-carte se changent dans `LeonidaMap\data\minimap_icons.txt
 | Jeu | build `1794606036` (Xbox Series 1.0.2.1) uniquement |
 | Environnement | VODKA avec ViceHook 0.10.0 ou 0.3.3, ou **VISE 0.9.1 (conseillé)** (testés). Devrait aussi fonctionner sur les autres ports qui ont cette version du jeu et ViceHook, mais ce n'est pas testé : [dites-nous si c'est le cas](https://github.com/dimouch-design/Leonida-Map-Tracker/issues). PengVIn (Linux natif) : version expérimentale, non testée en jeu |
 | Contrôles | clavier et souris ; manette pour parcourir la carte et pour le menu en jeu |
-| Autres mods | utilisé avec Kerosene et Dispatch Life sans conflit constaté ; touches communes avec TrueKeys (voir ci-dessus) |
+| Autres mods | utilisé avec Kerosene et Dispatch Life sans conflit constaté ; touches communes avec TrueKeys (voir ci-dessus). [Liste des mods testés ensemble, avec leurs liens](docs/MODS-COMPATIBLES.md#français) |
 
 Sur un autre build, l'affichage sur la carte, la synchronisation et les repères se désactivent. Testé sur une seule machine.
 
@@ -519,7 +519,7 @@ Allow a few seconds to a minute after a pickup, and stay close: proximity tickin
 | Game | build `1794606036` (Xbox Series 1.0.2.1) only |
 | Environment | VODKA with ViceHook 0.10.0 or 0.3.3, or **VISE 0.9.1 (recommended)** (tested). Other ports with this build and ViceHook should work, [tell us if they do](https://github.com/dimouch-design/Leonida-Map-Tracker/issues). PengVIn (native Linux): experimental build, not tested in the game |
 | Controls | keyboard and mouse; controller to browse the map and for the in-game menu |
-| Other mods | used with Kerosene and Dispatch Life, no conflict seen; keys shared with TrueKeys (see above) |
+| Other mods | used with Kerosene and Dispatch Life, no conflict seen; keys shared with TrueKeys (see above). [Mods tested together, with links](docs/MODS-COMPATIBLES.md#english) |
 
 On another build, the map display, the game sync and the blips switch themselves off. Tested on one machine only.
 
