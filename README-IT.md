@@ -142,7 +142,7 @@ Le icone anticipano o restano indietro quando sposti la mappa? Allora prova la s
 - **Stato della collezione:** un pannello che mostra, per gruppo, cosa manca ancora. A menu aperto lo sposti con il mouse.
 - **Sincronizzazione con il gioco:** quello che il gioco segnala come trovato viene spuntato, a scelta con un breve suono. La mod non toglie mai una spunta.
 - **Icone sulla minimappa:** il gioco mostra i **5, 10 o 20 oggetti mancanti più vicini** entro 300 m. All'inizio è **disattivato**.
-- **Con VISE (consigliato):** le icone del gioco mostrano le icone della mod nel tuo tema, sulla minimappa e sulla mappa grande. Le disegna il gioco stesso, quindi non si spostano. Imposta «Minimappa» su «Gioco (icone mod)». Fino a 40 famiglie per sessione; `vise_icons=0` nel file `.ini` tiene le icone del gioco. La scheda del gioco su un'icona della mod mostra il nome dell'oggetto (`blip_names=0`: «Pick-up», il testo del gioco).
+- **Con VISE (consigliato):** le icone del gioco mostrano le icone della mod nel tuo tema, sulla minimappa e sulla mappa grande. Le disegna il gioco stesso, quindi non si spostano. Imposta «Minimappa» su «Gioco (icone mod)». Puoi cambiare tema durante la partita; `vise_icons=0` nel file `.ini` tiene le icone del gioco. La scheda del gioco su un'icona della mod mostra il nome dell'oggetto (`blip_names=0`: «Pick-up», il testo del gioco).
 - **Oppure le icone della mod:** imposta «Minimappa» su «Mod». Allora la mod disegna le sue icone nel tuo tema. Imposta anche «Dimensione minimappa del gioco» come nel gioco. È **sperimentale**: se le icone si spostano troppo, torna su «Gioco».
 
 <p align="center">

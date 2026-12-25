@@ -13,6 +13,7 @@
 #include <limits>
 #include <set>
 #include <tuple>
+#include <unordered_set>
 #include <vector>
 #include <algorithm>
 #include <memory>
@@ -91,11 +92,13 @@ namespace fakevise {
 std::vector<std::string> calls;
 vise_status_t spriteAnswer = VISE_OK;
 vise_status_t styleAnswer = VISE_OK;
+std::string refuseName;  // out of names from this one on
 uint32_t next = 0x4D535052u;
 vise_status_t VISE_CALL spriteAdd(void*, const vise_gameui_map_sprite_v1* s, uint32_t* out) {
     calls.push_back(std::string("sprite+ ") + s->name + " " + std::to_string(s->width) + "x" + std::to_string(s->height) +
                     (s->rgba ? " rgba" : " none") + " shape" + std::to_string(s->shape));
     if (spriteAnswer != VISE_OK) return spriteAnswer;
+    if (!refuseName.empty() && refuseName == s->name) return VISE_ERR_OUT_OF_MEMORY;
     *out = next++;
     return VISE_OK;
 }
@@ -166,7 +169,7 @@ int testViseLink() {
     cell.rgba.assign(4, 255);
     fakevise::calls.clear();
     CHECK(icons.attachTo(get) && icons.styleFor("linked", cell) != 0);
-    CHECK(fakevise::calls.size() == 2 && fakevise::calls[0].rfind("sprite+ linked", 0) == 0);
+    CHECK(fakevise::calls.size() == 2 && fakevise::calls[0].rfind("sprite+ leonida_icon_00", 0) == 0);
     icons.releaseAll();
     CHECK(fakevise::calls.size() == 4);
 
@@ -178,6 +181,55 @@ int testViseLink() {
     icons.releaseAll();
     CHECK(fakevise::calls.empty() && !link.onReady(message(&table)) && !link.open());
     std::printf("[PASS] VISE on PengVIn: table taken from its message, used through a gate, never called after closing\n");
+    return 0;
+}
+
+// Themes changed one after the other: VISE never gives a name back, so the mod's names take other pictures.
+int testViseThemes() {
+    lmap::ViseMapIcons icons;
+    lmap::IconPixels cell;
+    cell.width = cell.height = 1;
+    cell.rgba.assign(4, 255);
+    CHECK(icons.attachTo(fakevise::getApi));
+    const auto free = [](uint32_t) { return false; };
+    fakevise::calls.clear();
+    const char* themes[] = {"neon", "arcade", "stickers", "ember"};
+    for (const char* theme : themes)
+        for (int i = 0; i < 25; ++i) CHECK(icons.styleFor(theme + std::to_string(i), cell, free) != 0);
+    CHECK(icons.namesUsed() == lmap::ViseMapIcons::kMaxNames);
+    std::unordered_set<std::string> names;
+    for (const auto& c : fakevise::calls)
+        if (c.rfind("sprite+ ", 0) == 0) names.insert(c.substr(8, c.find(' ', 8) - 8));
+    CHECK(names.size() == static_cast<size_t>(lmap::ViseMapIcons::kMaxNames));
+
+    // A name still drawn by a blip keeps its picture; with every name so, the game's icon stands in, for now only
+    const uint32_t shown = icons.styleFor("ember0", cell, free);
+    for (int i = 0; i < 60; ++i)
+        CHECK(icons.styleFor("other" + std::to_string(i), cell, [&](uint32_t s) { return s == shown; }) != shown);
+    CHECK(icons.styleFor("ember0", cell, free) == shown);
+    CHECK(icons.styleFor("waits", cell, [](uint32_t) { return true; }) == 0 && !icons.lastError().empty());
+    CHECK(icons.styleFor("waits", cell, free) != 0);
+    icons.releaseAll();
+
+    // VISE keeps every picture it made: back to a theme, an icon goes back to the name it had
+    for (int i = 0; i < lmap::ViseMapIcons::kMaxNames; ++i) icons.styleFor("a" + std::to_string(i), cell, free);
+    for (int i = 0; i < lmap::ViseMapIcons::kMaxNames; ++i) icons.styleFor("b" + std::to_string(i), cell, free);
+    const int made = icons.picturesMade();
+    CHECK(made == 2 * lmap::ViseMapIcons::kMaxNames);
+    for (int i = lmap::ViseMapIcons::kMaxNames - 1; i >= 0; --i) CHECK(icons.styleFor("a" + std::to_string(i), cell, free) != 0);
+    CHECK(icons.picturesMade() == made);
+    // and it makes no more than its share of them
+    for (int i = 0; i < 400; ++i) icons.styleFor("c" + std::to_string(i), cell, free);
+    CHECK(icons.picturesMade() == lmap::ViseMapIcons::kMaxPictures && icons.styleFor("a5", cell, free) != 0);
+    icons.releaseAll();
+
+    // No name left in VISE for the mod: it goes on with those it has
+    CHECK(icons.styleFor("first", cell, free) != 0);
+    fakevise::refuseName = "leonida_icon_01";
+    CHECK(icons.styleFor("second", cell, free) != 0 && icons.namesUsed() == 1);
+    fakevise::refuseName.clear();
+    icons.releaseAll();
+    std::printf("[PASS] VISE: every theme's icons shown, one theme after the other, within the same names\n");
     return 0;
 }
 
@@ -227,12 +279,12 @@ int main(int argc, char** argv) {
         CHECK(icons.attachTo(fakevise::getApi) && icons.ready());
         const uint32_t s1 = icons.styleFor(a, cell);
         CHECK(s1 != 0 && icons.styleFor(a, cell) == s1 && icons.namesUsed() == 1);
-        CHECK(fakevise::calls.size() == 2 && fakevise::calls[0] == "sprite+ " + a + " 2x2 rgba shape0" &&
-              fakevise::calls[1].rfind("style+ " + a + " sprite ", 0) == 0);
+        CHECK(fakevise::calls.size() == 2 && fakevise::calls[0] == "sprite+ leonida_icon_00 2x2 rgba shape0" &&
+              fakevise::calls[1].rfind("style+ leonida_icon_00 sprite ", 0) == 0);
         CHECK(icons.styleFor("", cell) == 0 && icons.styleFor("x", lmap::IconPixels{}) == 0);
         // The names are VISE's to share: no more than kMaxNames of them
         for (int i = 0; i < lmap::ViseMapIcons::kMaxNames + 5; ++i) icons.styleFor("n" + std::to_string(i), cell);
-        CHECK(icons.namesUsed() == lmap::ViseMapIcons::kMaxNames && icons.styleFor("one more", cell) == 0);
+        CHECK(icons.namesUsed() == lmap::ViseMapIcons::kMaxNames);
         fakevise::calls.clear();
         icons.releaseAll();
         CHECK(fakevise::calls.size() == 2u * lmap::ViseMapIcons::kMaxNames && fakevise::calls[0].rfind("style- ", 0) == 0 &&
@@ -274,6 +326,7 @@ int main(int argc, char** argv) {
     std::printf("[PASS] VISE: icons cut from the atlas, one sprite and style each, within the names, released\n");
 
     if (testViseLink() != 0) return 1;
+    if (testViseThemes() != 0) return 1;
 
     // 1. Config INI, ui_language & sync_delay_ms round-trip tests (pure KB/M, no gamepad)
     lmap::Config cfg;

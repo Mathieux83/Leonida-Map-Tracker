@@ -22,6 +22,7 @@ class BlipTracker {
         float x, y;
         Handle pin, area;
         bool leaving;
+        uint32_t style;  // the mod's own (vise_icons.h), or 0
     };
     std::vector<Entry> entries;
     unsigned deferredLogs = 0, clearedLogs = 0, reusedLogs = 0;
@@ -76,7 +77,8 @@ class BlipTracker {
     }
 
 public:
-    void track(uint64_t marker, uint64_t appearance, const vh::Vector3& pos, int pin, int area = 0) {
+    void track(uint64_t marker, uint64_t appearance, const vh::Vector3& pos, int pin, int area = 0,
+               uint32_t ownStyle = 0) {
         if (!pin && !area) return;
         // ADD can recycle a handle during a save change. Cancel obsolete
         // removals even when the new marker happens to be at the same spot.
@@ -87,7 +89,7 @@ public:
             }
             if (e.area.id == pin || e.area.id == area) e.area = {};
         }
-        entries.push_back({marker, appearance, pos.x, pos.y, {pin}, {area}, !pin});
+        entries.push_back({marker, appearance, pos.x, pos.y, {pin}, {area}, !pin, ownStyle});
     }
 
     void retireAll() {
@@ -122,6 +124,11 @@ public:
     bool occupied(uint64_t marker) const {
         // A pending removal blocks re-creation even across theme changes.
         return std::any_of(entries.begin(), entries.end(), [marker](const Entry& e) { return e.marker == marker; });
+    }
+
+    // A pin that draws this style may still be on the map, even one waiting for its removal.
+    bool usesStyle(uint32_t style) const {
+        return style && std::any_of(entries.begin(), entries.end(), [style](const Entry& e) { return e.pin.id && e.style == style; });
     }
 
     // The pause map only hides its own icons when the game has active pins.

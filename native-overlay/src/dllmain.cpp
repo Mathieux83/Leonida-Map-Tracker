@@ -1341,7 +1341,9 @@ void scriptLoop() {
                 const vh::Vector3 pos{static_cast<float>(target.wx), static_cast<float>(target.wy), z, 0.0f};
                 uint32_t style = target.style != 0 ? target.style : defaultStyle;
                 // Under VISE, a style of the mod's own that draws its icon
-                const uint32_t ownStyle = target.icon ? g_viseIcons.styleFor(target.iconName, *target.icon) : 0u;
+                const uint32_t ownStyle = target.icon
+                    ? g_viseIcons.styleFor(target.iconName, *target.icon, [](uint32_t own) { return g_blips.usesStyle(own); })
+                    : 0u;
                 if (target.icon && !ownStyle && g_viseIcons.lastError() != viseLoggedError) {
                     viseLoggedError = g_viseIcons.lastError();
                     vh::log("Minimap blips: VISE: %s; the game's icon instead", viseLoggedError.c_str());
@@ -1364,7 +1366,7 @@ void scriptLoop() {
                     handle = vh::invoke<int>(ID_BLIP_ADD_FOR_COORDS, static_cast<uint64_t>(defaultStyle), pos);
                 }
                 // Track even a lone circle so it can be retired if both styles failed.
-                g_blips.track(target.markerId, target.id, pos, handle, area);
+                g_blips.track(target.markerId, target.id, pos, handle, area, ownStyle);
                 const bool exists = handle != 0;
                 const bool setSprite = exists && !ownStyle && target.sprite != 0 && hasBlipSprite;
                 if (setSprite) {

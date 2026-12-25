@@ -5,6 +5,7 @@ Le numéro apparaît dans `mods\ViceHook.log` à la ligne `Initializing LeonidaN
 ## Prochaine version
 
 - **Relevés : une photo et la position de chaque objet ramassé.** Nouveau réglage, **désactivé par défaut**, à côté de la synchronisation avec le jeu. Activé, le mod prend une petite photo par seconde quand vous êtes à pied à moins de 40 m d'un marqueur non trouvé, et garde les dernières au moment du ramassage, avec votre position. Une touche « Photo », à choisir dans les réglages, en prend une à la demande. Tout reste sur votre PC, dans `LeonidaMap\releves` ; rien n'est envoyé. 1 Go de photos au plus. Les photos montrent la seule fenêtre du jeu (Windows 11) ; sous Windows 10 et PengVIn, seules les positions sont notées.
+- **Changer de thème en pleine partie : les repères gardaient les icônes du jeu** (avec VISE). Chaque thème prenait de nouvelles places d'icônes chez VISE, 40 au plus par session ; une fois toutes prises, les repères montraient les émojis du jeu (étoile, cœur, appareil photo) jusqu'au redémarrage. Le mod réutilise maintenant ses places : les repères suivent le thème choisi, et une longue partie ne les épuise plus.
 
 ## 1.42 — 25 décembre 2026
 

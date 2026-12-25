@@ -33,7 +33,7 @@ inline bool cutIconPixels(const std::vector<uint8_t>& atlas, int atlasW, int atl
     return true;
 }
 
-// The name a category's icon has in VISE: the same category and theme always get the same name, so the
+// The key of a category's icon for ViseMapIcons: the same category and theme always get the same name, so the
 // sprite and the style are made once per session. Short, plain ASCII, and marked as the mod's own.
 inline std::string viseIconName(const std::string& atlasName, const std::string& category) {
     uint32_t h = 2166136261u;  // FNV-1a

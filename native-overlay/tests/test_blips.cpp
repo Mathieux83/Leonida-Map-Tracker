@@ -111,6 +111,19 @@ int main() {
     CHECK(map.empty() && world.empty());
     std::puts("[PASS] Theme switch waits for search circle, failed pin also releases its circle");
 
+    // A style of the mod's own stays in use until the game has let its blip go
+    world[30] = {1, a};
+    map.track(1, 11, a, 30, 0, 0x4D535400u);
+    CHECK(map.usesStyle(0x4D535400u) && !map.usesStyle(0x4D535401u) && !map.usesStyle(0));
+    script = 2;
+    map.refresh({target(1, 12)});
+    map.retryRemovals();
+    CHECK(map.usesStyle(0x4D535400u));
+    script = 1;
+    map.retryRemovals();
+    CHECK(!map.usesStyle(0x4D535400u) && map.empty() && world.empty());
+    std::puts("[PASS] A blip's style is in use until its removal succeeds");
+
     world[43] = {1, a};
     map.track(1, 11, a, 43);
     failCoords = true;

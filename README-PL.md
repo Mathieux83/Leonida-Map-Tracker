@@ -142,7 +142,7 @@ Ikony wyprzedzają mapę albo za nią nie nadążają, gdy ją przesuwasz? Spró
 - **Licznik znajdziek:** tablica, która dla każdej grupy pokazuje, czego jeszcze brakuje. Przy otwartym menu przeciągasz ją myszą.
 - **Synchronizacja z grą:** to, co gra zgłasza jako znalezione, zostaje odhaczone, jeśli chcesz, z krótkim dźwiękiem. Mod nigdy nie zdejmuje odhaczenia.
 - **Ikony na minimapie:** gra pokazuje **5, 10 lub 20 najbliższych brakujących obiektów** w promieniu 300 m. Na początku jest to **wyłączone**.
-- **Z VISE (polecane):** ikony gry pokazują ikony moda w twoim motywie, na minimapie i na dużej mapie. Gra rysuje je sama, więc się nie przesuwają. Ustaw „Minimapa” na „Gra (ikony moda)”. Do 40 rodzin na sesję; `vise_icons=0` w `.ini` zostawia ikony gry. Karta gry na ikonie moda pokazuje nazwę obiektu (`blip_names=0`: „Pick-up”, tekst gry).
+- **Z VISE (polecane):** ikony gry pokazują ikony moda w twoim motywie, na minimapie i na dużej mapie. Gra rysuje je sama, więc się nie przesuwają. Ustaw „Minimapa” na „Gra (ikony moda)”. Motyw można zmienić w trakcie gry; `vise_icons=0` w `.ini` zostawia ikony gry. Karta gry na ikonie moda pokazuje nazwę obiektu (`blip_names=0`: „Pick-up”, tekst gry).
 - **Albo ikony moda:** ustaw „Minimapa” na „Mod”. Wtedy mod rysuje własne ikony w twoim motywie. Ustaw też „Rozmiar minimapy w grze” tak jak w grze. To funkcja **eksperymentalna**: jeśli ikony za bardzo się przesuwają, wróć do „Gra”.
 
 <p align="center">

@@ -142,7 +142,7 @@ Os ícones ficam adiantados ou atrasados quando o mapa se move? Então experimen
 - **Acompanhamento de coleta:** um painel que mostra, grupo por grupo, o que ainda falta. Com o menu aberto, você o arrasta com o mouse.
 - **Sincronização com o jogo:** o que o jogo informa como encontrado é marcado, se quiser com um som curto. O mod nunca desmarca nada.
 - **Ícones no minimapa:** o jogo mostra os **5, 10 ou 20 itens mais próximos que faltam** num raio de 300 m. Isso vem **desativado** no início.
-- **Com o VISE (recomendado):** os ícones do jogo mostram os ícones do mod no seu tema, no minimapa e no mapa grande. O próprio jogo os desenha, então eles não se deslocam. Coloque “Minimapa“ em “Jogo (ícones mod)“. Até 40 famílias por sessão; `vise_icons=0` no `.ini` mantém os ícones do jogo. O cartão do jogo sobre um ícone do mod mostra o nome do item (`blip_names=0`: “Pick-up”, o texto do jogo).
+- **Com o VISE (recomendado):** os ícones do jogo mostram os ícones do mod no seu tema, no minimapa e no mapa grande. O próprio jogo os desenha, então eles não se deslocam. Coloque “Minimapa“ em “Jogo (ícones mod)“. Você pode trocar de tema durante o jogo; `vise_icons=0` no `.ini` mantém os ícones do jogo. O cartão do jogo sobre um ícone do mod mostra o nome do item (`blip_names=0`: “Pick-up”, o texto do jogo).
 - **Ou os ícones do mod:** coloque “Minimapa“ em “Mod“. Aí o mod desenha os próprios ícones no seu tema. Ajuste também “Tamanho do minimapa do jogo“ igual ao do jogo. Isso é **experimental**: se os ícones se deslocarem demais, volte para “Jogo“.
 
 <p align="center">

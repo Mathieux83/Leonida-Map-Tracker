@@ -142,7 +142,7 @@ Laufen die Symbole beim Verschieben der Karte voraus oder hinterher? Dann probie
 - **Sammelstand:** eine Tafel, die je Gruppe zeigt, was noch fehlt. Bei geöffnetem Menü ziehst du sie mit der Maus.
 - **Abgleich mit dem Spiel:** Was das Spiel als gefunden meldet, wird abgehakt, auf Wunsch mit einem kurzen Ton. Die Mod nimmt nie einen Haken weg.
 - **Symbole auf der Minimap:** Das Spiel zeigt die **5, 10 oder 20 nächsten fehlenden Objekte** im Umkreis von 300 m. Das ist anfangs **ausgeschaltet**.
-- **Mit VISE (empfohlen):** Die Symbole des Spiels zeigen die Symbole der Mod in deinem Theme, auf der Minimap und auf der großen Karte. Das Spiel zeichnet sie selbst, sie verrutschen nicht. Stell „Minimap“ auf „Spiel (Mod-Symbole)“. Bis zu 40 Familien pro Sitzung; `vise_icons=0` in der `.ini` behält die Symbole des Spiels. Die kleine Karte des Spiels auf einem Symbol der Mod zeigt den Namen des Objekts (`blip_names=0`: „Pick-up“, der Text des Spiels).
+- **Mit VISE (empfohlen):** Die Symbole des Spiels zeigen die Symbole der Mod in deinem Theme, auf der Minimap und auf der großen Karte. Das Spiel zeichnet sie selbst, sie verrutschen nicht. Stell „Minimap“ auf „Spiel (Mod-Symbole)“. Das Theme lässt sich im Spiel wechseln; `vise_icons=0` in der `.ini` behält die Symbole des Spiels. Die kleine Karte des Spiels auf einem Symbol der Mod zeigt den Namen des Objekts (`blip_names=0`: „Pick-up“, der Text des Spiels).
 - **Oder die Symbole der Mod:** Stell „Minimap“ auf „Mod“. Dann zeichnet die Mod ihre eigenen Symbole in deinem Theme. Stell auch „Minimap-Größe im Spiel“ so ein wie im Spiel. Das ist **experimentell**: Verrutschen die Symbole zu stark, geh zurück auf „Spiel“.
 
 <p align="center">
