@@ -784,6 +784,33 @@ void OverlayWindow::threadMain() {
             }
         }
 
+        // Resync to the loaded save (#26): the game's whole answer is in. What it finds is ticked as at a
+        // start, what it was asked about and does not find is unticked; the rest is left as it is.
+        if (SharedBridge::ResyncAnswer resync; m_bridge && m_bridge->takeResync(resync)) {
+            m_state.resyncWaiting = false;
+            if (!resync.ok || !hasGameItems) {
+                m_state.showToast(m_state.texts.text("input.resync_failed"), 5.0);
+            } else {
+                gameSyncResolver = GameSyncResolver{};  // sets and pools are counted again for this save
+                std::vector<std::string> keep;
+                gameSyncResolver.resolve(gameItems, resync.found, keep, &learnedItems);
+                const auto untick = resyncUnticks(gameItems, resync.found, resync.notFound, &learnedItems, keep);
+                const int removed = m_state.data.resyncProgress(untick, ProgressStore::now());
+                m_state.data.markCollectedKeys(keep);
+                m_state.readProgressCopies();
+                m_state.searchDirty = true;
+                if (removed < 0) {
+                    m_state.showToast(m_state.texts.text("input.restore_failed"), 5.0);
+                } else if (removed == 0) {
+                    m_state.showToast(m_state.texts.text("input.resync_none"), 5.0);
+                } else {
+                    wchar_t toast[256];
+                    std::swprintf(toast, 256, m_state.texts.text("input.resync_done"), removed);
+                    m_state.showToast(toast, 6.0);
+                }
+            }
+        }
+
         if (const int count = collectNotice.takeMessage(overlayOpen())) {
             wchar_t toast[128];
             std::swprintf(toast, 128, m_state.texts.text("sync.toast"), count);

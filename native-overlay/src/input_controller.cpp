@@ -572,6 +572,8 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
         return;
     }
     st.restoreArmed = -1;
+    const bool resyncAsked = st.resyncArmed;
+    st.resyncArmed = false;  // any other button gives up the resync
     if (del >= 0 && del < kPresets) {
         if (!confirmed) {
             st.presetDeleteArmed = del;
@@ -842,6 +844,24 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
             st.saveConfig();
             st.showToast(tr(st, "input.keys_reset"));
             break;
+        case SET_RESYNC:
+            if (st.resyncWaiting) break;
+            if (!st.cfg.gameSync) {
+                st.showToast(tr(st, "input.resync_off"), 4.0);
+                break;
+            }
+            if (!resyncAsked) {
+                st.resyncArmed = true;
+                st.resyncArmedAt = st.animTime;
+                break;
+            }
+            if (st.animTime - st.resyncArmedAt < OverlayAppState::kRestoreWaitSec) {
+                st.resyncArmed = true;  // the second click of a double one does not count
+                break;
+            }
+            st.resyncWaiting = true;
+            bridge.resyncRequested.store(true, std::memory_order_release);
+            break;
         case SET_RESTORE:
             st.restoreOpen = !st.restoreOpen;
             if (!st.restoreOpen) break;
@@ -1010,6 +1030,7 @@ void InputController::activateMenuRow(OverlayAppState& st, SharedBridge& bridge,
     const auto row = st.menuRows[rowIdx];
 
     if (row.kind != MenuListRow::Kind::SettingItem) st.restoreArmed = -1;
+    if (row.kind != MenuListRow::Kind::SettingItem) st.resyncArmed = false;
     if (row.kind == MenuListRow::Kind::Section) {
         st.settingsOpen[row.groupIdx] = !st.settingsOpen[row.groupIdx];
         st.keyCapture = -1;
@@ -1370,6 +1391,7 @@ void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, c
 
     st.presetDeleteArmed = -1;
     if (!ptInRect(st.listRect, x, y)) st.restoreArmed = -1;
+    if (!ptInRect(st.listRect, x, y)) st.resyncArmed = false;
 
     if (st.trackerRect.right > st.trackerRect.left && ptInRect(st.trackerRect, x, y) &&
         !ptInRect(st.menuRect, x, y)) {

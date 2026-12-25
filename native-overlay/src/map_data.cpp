@@ -772,6 +772,19 @@ bool MapDataStore::restoreProgress(const ProgressCopy& copy, const std::string& 
     return true;
 }
 
+int MapDataStore::resyncProgress(const std::vector<std::string>& untick, const std::string& stamp) {
+    ProgressCopy after;
+    after.stamp = stamp;
+    after.readable = true;
+    after.collected = progress.collected;
+    int removed = 0;
+    for (const auto& key : untick) removed += static_cast<int>(after.collected.erase(key));
+    if (removed == 0) return 0;
+    if (!restoreProgress(after, stamp)) return -1;
+    vh::log("Progress: resync to the loaded save, %d marker(s) unticked, %zu left", removed, progress.collected.size());
+    return removed;
+}
+
 void MapDataStore::retryProgressSave() {
     if (m_progressUnsaved) saveProgress(1);  // again soon: the icons do not wait for it
 }

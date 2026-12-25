@@ -424,6 +424,7 @@ void scriptLoop() {
     constexpr uint32_t kStatGangLocationCleared = 0x7B9F9321u;  // joaat("ganglocationcleared")
     std::vector<uint32_t> opHashes, kitHashes;
     std::vector<bool> opReported, kitReported;
+    std::vector<bool> opAnswered;  // the "cleared" stat of the location was read (resync, #26)
     {
         lmap::GameItemMap gameItems;
         if (g_bridge.gameVersion == kSyncBuild && gameItems.load(dataDir / "data" / "game_items.txt")) {
@@ -436,6 +437,7 @@ void scriptLoop() {
             }
         }
         opReported.assign(opHashes.size(), false);
+        opAnswered.assign(opHashes.size(), false);
         kitReported.assign(kitHashes.size(), false);
         vh::log("Game sync: scanning %zu gang locations and %zu weapon kits through the game",
                 opHashes.size(), kitHashes.size());
@@ -450,6 +452,7 @@ void scriptLoop() {
         char kind = 't';
         lmap::GameStat stat;
         bool reported = false;
+        bool answered = false;      // the game gave a value at the last question (resync, #26)
         lmap::CounterRise counter;  // kinds x, y and u only
         uint32_t counterLogged = 0xFFFFFFFFu;  // kind u: the count last written to the log
     };
@@ -604,6 +607,9 @@ void scriptLoop() {
     uint64_t pedValidTicks = 0;
     ActiveTeleport& teleport = g_teleport;
     lmap::SaveWatch saveWatch;
+    // Resync to the loaded save (#26), see below
+    bool resyncActive = false, resyncScanDone = false, resyncStatDone = false, resyncExtraDone = false;
+    uint64_t resyncDeadlineMs = 0;
     lmap::PassFinds scanFinds, statFinds;
     // Told once per session, whatever is read again: a marker the player unticked since stays so
     std::unordered_set<uint32_t> told;
@@ -756,8 +762,56 @@ void scriptLoop() {
                 item.counterLogged = 0xFFFFFFFFu;
             }
             recentPath.clear();
+            if (resyncActive) {  // the answers of two saves would be mixed: given up, asked again by the player
+                resyncActive = false;
+                g_bridge.pushResync({});
+                vh::log("Game sync: resync given up, another save is loading");
+            }
         };
         if (saveWatch.player(tel.valid) == lmap::SaveWatch::Sign::Gap) restartSync(true);
+
+        // Resync to the loaded save (#26): everything is asked again, and what the game does not say is found is
+        // told to the overlay too, which unticks it. One whole pass of each kind of question, a minute at most.
+        if (g_bridge.resyncRequested.exchange(false, std::memory_order_acq_rel) && !resyncActive) {
+            restartSync(false);
+            told.clear();  // what this save holds is told again, and what it finds later too
+            opReported.assign(opReported.size(), false);
+            opAnswered.assign(opAnswered.size(), false);
+            opCursor = kitCursor = 0;
+            scanResumeMs = statResumeMs = extraResumeMs = 0;
+            resyncActive = true;
+            resyncDeadlineMs = nowMs + 60000;
+            resyncScanDone = scanHashes.empty();
+            resyncStatDone = statItems.empty();
+            resyncExtraDone = opHashes.empty() && kitHashes.empty();
+            vh::log("Game sync: resync to the loaded save asked, everything is read again");
+        }
+        if (resyncActive && resyncScanDone && resyncStatDone && resyncExtraDone) {
+            resyncActive = false;
+            lmap::SharedBridge::ResyncAnswer answer;
+            answer.ok = true;
+            for (size_t i = 0; i < scanHashes.size(); ++i) {
+                (scanReported[i] ? answer.found : answer.notFound).push_back(static_cast<uint32_t>(scanHashes[i]));
+            }
+            for (size_t i = 0; i < opHashes.size(); ++i) {
+                if (opReported[i]) answer.found.push_back(static_cast<uint32_t>(opHashes[i]));
+                else if (opAnswered[i]) answer.notFound.push_back(static_cast<uint32_t>(opHashes[i]));
+            }
+            for (size_t i = 0; i < kitHashes.size(); ++i) {  // owned or unknown: a kit is never unticked
+                if (kitReported[i]) answer.found.push_back(static_cast<uint32_t>(kitHashes[i]));
+            }
+            for (const auto& item : statItems) {
+                if (lmap::isCounterKind(item.kind)) continue;
+                if (item.reported) answer.found.push_back(item.hash);
+                else if (item.answered) answer.notFound.push_back(item.hash);
+            }
+            vh::log("Game sync: resync read, %zu found and %zu not found", answer.found.size(), answer.notFound.size());
+            g_bridge.pushResync(std::move(answer));
+        } else if (resyncActive && nowMs >= resyncDeadlineMs) {
+            resyncActive = false;
+            g_bridge.pushResync({});
+            vh::log("Game sync: resync given up, the game did not answer in a minute (no save running?)");
+        }
 
         // 4. Ask the game which collectibles are found (once a save is running)
         pedValidTicks = tel.valid ? pedValidTicks + 1 : 0;
@@ -831,6 +885,7 @@ void scriptLoop() {
                 scanCursor = 0;
                 scanBaselineDone = true;
                 scanResumeMs = nowMs + 3000;  // short pause: a pickup must be seen while the player is still there
+                resyncScanDone = true;
             }
         }
 
@@ -869,10 +924,10 @@ void scriptLoop() {
                 if (opReported[opCursor]) continue;
                 alignas(16) uint64_t statId[4] = {kStatGangLocationCleared, opHashes[opCursor], 0, 0};
                 alignas(16) uint64_t value = 0;
-                if (vh::invoke<int>(ID_STAT_ID_IS_VALID, reinterpret_cast<uint64_t>(statId)) != 0 &&
-                    vh::invoke<int>(ID_STAT_ID_GET_BOOL, reinterpret_cast<uint64_t>(statId),
-                                    reinterpret_cast<uint64_t>(&value)) != 0 &&
-                    (value & 0xFFFFFFFFull) != 0) {
+                opAnswered[opCursor] = vh::invoke<int>(ID_STAT_ID_IS_VALID, reinterpret_cast<uint64_t>(statId)) != 0 &&
+                                       vh::invoke<int>(ID_STAT_ID_GET_BOOL, reinterpret_cast<uint64_t>(statId),
+                                                       reinterpret_cast<uint64_t>(&value)) != 0;
+                if (opAnswered[opCursor] && (value & 0xFFFFFFFFull) != 0) {
                     opReported[opCursor] = true;
                     g_bridge.pushFound(opHashes[opCursor]);
                 }
@@ -910,6 +965,7 @@ void scriptLoop() {
                 }
                 opCursor = kitCursor = 0;
                 extraResumeMs = nowMs + 10000;
+                resyncExtraDone = true;
             }
         }
 
@@ -930,6 +986,7 @@ void scriptLoop() {
                 const bool answered = vh::invoke<int>(item.stat.isBool ? ID_STAT_ID_GET_BOOL : ID_STAT_ID_GET_INT,
                                                       reinterpret_cast<uint64_t>(statId),
                                                       reinterpret_cast<uint64_t>(&value)) != 0;
+                item.answered = answered;
                 if (lmap::isCounterKind(item.kind)) {  // never settled: every rise is a find, where the player was just before
                     uint32_t count = static_cast<uint32_t>(value & 0xFFFFFFFFull);
                     bool counted = answered;
@@ -986,6 +1043,7 @@ void scriptLoop() {
                 statCursor = 0;
                 statBaselineDone = true;
                 statResumeMs = nowMs + 3000;  // a stunt must be seen while the player is still near
+                resyncStatDone = true;
             }
         }
 

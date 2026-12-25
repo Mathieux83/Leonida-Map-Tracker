@@ -1467,6 +1467,11 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
                     on = st.cfg.padMenu;
                     val = on ? padComboLabel(st.cfg.padMenuCombo) : tr(st, "ui.off");
                     break;
+                case SET_RESYNC:
+                    name = tr(st, "ui.resync");
+                    on = st.resyncArmed || st.resyncWaiting;
+                    val = st.resyncWaiting ? tr(st, "ui.resync_wait") : st.resyncArmed ? tr(st, "ui.resync_ask") : L"";
+                    valueW = 92.0f; break;
                 case SET_KEYS_RESET:
                     name = tr(st, "ui.keys_reset");
                     on = false; val = tr(st, "ui.reset"); break;

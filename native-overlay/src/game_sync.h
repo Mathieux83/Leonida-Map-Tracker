@@ -305,4 +305,15 @@ private:
     std::vector<std::string> m_completedPools;
 };
 
+// Resync to the loaded save (#26): the markers to untick, from one full pass of questions to the game.
+// found: every id the game says is found; notFound: those it was asked about, answered, and are not.
+// keep: the markers `found` gives through a new GameSyncResolver; none of them is ever unticked.
+// Only what the game can tell marker by marker: a plain item and the markers ticked with it, the markers of
+// a set with a member missing, the learnt marker of a position item, and a whole position pool with no id
+// found at all (unless a counter can tick its markers too). Counters and weapon kits are left alone: a
+// count does not say which, and a kit may be in an inventory the mod cannot read.
+std::vector<std::string> resyncUnticks(const GameItemMap& map, const std::vector<uint32_t>& found,
+                                       const std::vector<uint32_t>& notFound, const LearnedItems* learned,
+                                       const std::vector<std::string>& keep);
+
 }  // namespace lmap

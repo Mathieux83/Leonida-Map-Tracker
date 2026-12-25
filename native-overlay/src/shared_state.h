@@ -162,6 +162,30 @@ struct SharedBridge {
         foundAt.clear();
     }
 
+    // Resync to the loaded save (#26): asked by the overlay, answered by the script thread after one whole
+    // pass of questions to the game. ok false: no save running, or another one loaded meanwhile.
+    std::atomic<bool> resyncRequested{false};
+    struct ResyncAnswer {
+        bool ok = false;
+        std::vector<uint32_t> found;     // every id the game says is found
+        std::vector<uint32_t> notFound;  // asked, answered, not found (weapon kits and counters left out)
+    };
+    bool resyncReady = false;
+    ResyncAnswer resyncAnswer;
+    void pushResync(ResyncAnswer answer) {
+        std::lock_guard<std::mutex> lk(foundMtx);
+        resyncAnswer = std::move(answer);
+        resyncReady = true;
+    }
+    bool takeResync(ResyncAnswer& out) {
+        std::lock_guard<std::mutex> lk(foundMtx);
+        if (!resyncReady) return false;
+        resyncReady = false;
+        out = std::move(resyncAnswer);
+        resyncAnswer = ResyncAnswer{};
+        return true;
+    }
+
     void pushFound(uint32_t hash) {
         std::lock_guard<std::mutex> lk(foundMtx);
         foundHashes.push_back(hash);

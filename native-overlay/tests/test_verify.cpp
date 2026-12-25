@@ -2940,6 +2940,38 @@ int main(int argc, char** argv) {
             catchUp.resolve(items, {aholIds[0], watchIds[0]}, caught, &learned);
             CHECK(caught.size() == 1 && caught[0] == ahol->front());
             std::filesystem::remove(learnedPath);
+            {
+                // Resync to the loaded save (#26): only what the game can tell marker by marker is unticked
+                const lmap::GameItem* plainItem = nullptr;
+                const lmap::GameItem* kit = nullptr;
+                const lmap::GameItem* counter = nullptr;
+                std::vector<uint32_t> wrecks;
+                bool watchCounted = false;
+                for (const auto& item : items.items()) {
+                    if (!plainItem && item.kind == 'c' && !items.companions(item.progressKey)) plainItem = &item;
+                    if (!kit && item.kind == 'k') kit = &item;
+                    if (!counter && lmap::isCounterKind(item.kind)) counter = &item;
+                    if (item.kind == 's' && item.progressKey == "kenton_wrecks") wrecks.push_back(item.hash);
+                    if ((item.kind == 'n' || lmap::isCounterKind(item.kind)) && item.progressKey == "watch") watchCounted = true;
+                }
+                CHECK(plainItem && kit && counter && wrecks.size() == 30);
+                using Keys = std::vector<std::string>;
+                CHECK(lmap::resyncUnticks(items, {}, {plainItem->hash}, nullptr, {}) == Keys{plainItem->progressKey});
+                CHECK(lmap::resyncUnticks(items, {plainItem->hash}, {plainItem->hash}, nullptr, {}).empty());        // found wins
+                CHECK(lmap::resyncUnticks(items, {}, {plainItem->hash}, nullptr, {plainItem->progressKey}).empty());  // kept by another id
+                CHECK(lmap::resyncUnticks(items, {}, {kit->hash, counter->hash, 0x12345678u}, nullptr, {}).empty());
+                // A set with one member missing: none of its markers stays
+                CHECK(lmap::resyncUnticks(items, {wrecks.begin() + 1, wrecks.end()}, {wrecks[0]}, nullptr, {}).size() == 35);
+                CHECK(lmap::resyncUnticks(items, wrecks, {}, nullptr, {}).empty());
+                // A position item: its learnt marker only; unlearnt, nobody knows which marker it was
+                CHECK(lmap::resyncUnticks(items, {}, {aholIds[0]}, nullptr, {}).empty());
+                CHECK(lmap::resyncUnticks(items, {}, {aholIds[0]}, &learned, {}) == Keys{ahol->front()});
+                // A whole pool answered with nothing found: all its markers, unless a counter ticks them too
+                const auto* watchPool = items.pool("watch");
+                CHECK(watchPool && lmap::resyncUnticks(items, {}, watchIds, nullptr, {}).size() == (watchCounted ? 0 : watchPool->size()));
+                CHECK(lmap::resyncUnticks(items, {watchIds[0]}, {watchIds.begin() + 1, watchIds.end()}, nullptr, {}).empty());
+                CHECK(lmap::resyncUnticks(items, {}, {watchIds.begin() + 1, watchIds.end()}, nullptr, {}).empty());  // one not answered
+            }
             // A pool with as many ids as markers: all its markers once every id is found, only once
             caught.clear();
             std::vector<uint32_t> watchAllButOne(watchIds.begin(), watchIds.end() - 1);
@@ -4924,7 +4956,7 @@ int main(int argc, char** argv) {
         CHECK(settings() == atFirst);
         st.settingsOpen.fill(true);
         draw();
-        CHECK(settings() == 36);  // none lost (the Route key: 32, the controller menu: 33, the search circle: 34, the districts: 35, the copies: 36)
+        CHECK(settings() == 37);  // none lost (the Route key: 32, the controller menu: 33, the search circle: 34, the districts: 35, the copies: 36, the resync: 37)
         {
             // The search circle in the settings: a click goes to the next size
             const auto row = std::find_if(st.menuRows.begin(), st.menuRows.end(),
@@ -4987,7 +5019,7 @@ int main(int argc, char** argv) {
             std::ofstream(dir / "backups" / "progress-20261219.json") << "{";
             recount();
             CHECK(counted() == 40);
-            CHECK(clickRow(lmap::SET_RESTORE) && st.restoreOpen && st.progressCopies.size() == 4 && settings() == 41);  // and the note
+            CHECK(clickRow(lmap::SET_RESTORE) && st.restoreOpen && st.progressCopies.size() == 4 && settings() == 42);  // and the note
             CHECK(clickRow(lmap::SET_RESTORE_NOTE) && st.restoreOpen);
             const int C0 = lmap::SET_RESTORE_COPY_0;
             CHECK(clickRow(C0) && st.restoreArmed < 0 && clickRow(C0 + 3) && st.restoreArmed < 0);  // the same as now, unreadable
@@ -5026,11 +5058,41 @@ int main(int argc, char** argv) {
             st.animTime += 1.0;
             CHECK(clickRow(C0) && counted() == 33);
             // Closed with the menu, or by its own line
-            CHECK(clickRow(lmap::SET_RESTORE) && !st.restoreOpen && settings() == 36);
+            CHECK(clickRow(lmap::SET_RESTORE) && !st.restoreOpen && settings() == 37);
             CHECK(clickRow(lmap::SET_RESTORE) && st.restoreOpen);
             st.leavePresetEditing();
             draw();
-            CHECK(!st.restoreOpen && settings() == 36);
+            CHECK(!st.restoreOpen && settings() == 37);
+            {
+                // Resync to the loaded save (#26): asked at the first click, sent to the game's side at the second
+                CHECK(clickRow(lmap::SET_RESYNC) && st.resyncArmed && !st.resyncWaiting);
+                CHECK(clickRow(lmap::SET_RESYNC) && st.resyncArmed && !st.resyncWaiting);  // a double click is one click
+                CHECK(clickRow(lmap::SET_COLLECT_SOUND) && !st.resyncArmed && clickRow(lmap::SET_COLLECT_SOUND));
+                CHECK(clickRow(lmap::SET_RESYNC) && st.resyncArmed && !bridge.resyncRequested.load());
+                st.animTime += 1.0;
+                CHECK(clickRow(lmap::SET_RESYNC) && st.resyncWaiting && !st.resyncArmed && bridge.resyncRequested.exchange(false));
+                CHECK(clickRow(lmap::SET_RESYNC) && !st.resyncArmed);  // while the game is read: nothing more
+                st.resyncWaiting = false;
+                st.cfg.gameSync = false;
+                st.toastTimer = 0.0;
+                CHECK(clickRow(lmap::SET_RESYNC) && !st.resyncArmed && st.toastText == st.texts.text("input.resync_off"));
+                st.cfg.gameSync = true;
+                // The answer: the markers go, and the progress as it was is kept in the list of copies
+                st.data.progress.collected = {some.begin(), some.begin() + 30};
+                recount();
+                CHECK(st.data.resyncProgress({some[0], some[1], some[35], "no such marker"}, "20991231-230000") == 2);
+                CHECK(counted() == 28 && st.data.progress.collected.size() == 28 && !st.data.progress.isCollected(some[0]));
+                st.readProgressCopies();
+                CHECK(!st.progressCopies.empty() && st.progressCopies[0].beforeRestore() && st.progressCopies[0].collected.size() == 30);
+                CHECK(st.data.resyncProgress({some[0], some[39]}, "20991231-230100") == 0 && counted() == 28);
+                lmap::SharedBridge::ResyncAnswer sent, got;
+                CHECK(!bridge.takeResync(got));
+                sent.ok = true;
+                sent.found = {1, 2};
+                sent.notFound = {3};
+                bridge.pushResync(sent);
+                CHECK(bridge.takeResync(got) && got.ok && got.found.size() == 2 && got.notFound.size() == 1 && !bridge.takeResync(got));
+            }
             st.cfg.gameSync = savedSync;
             st.data.progressPath = savedPath;
             st.data.progress = savedProgress;

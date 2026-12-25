@@ -120,6 +120,7 @@ enum ButtonId : int {
     SET_SEARCH_CIRCLE = 74,  // anti-spoiler: uncollected markers as a circle that holds them
     SET_RESTORE = 76,         // opens the list of the progress's copies
     SET_RESTORE_NOTE = 77,    // a line of text under them
+    SET_RESYNC = 78,          // unticks what the game does not say is found in the loaded save (#26)
     SET_RESTORE_COPY_0 = 190,  // one for each copy listed (kMaxCopies)
     SET_SHOW_DISTRICTS = 75,  // the districts' names and progress on the map
     SET_MINIMAP_SIZE = 67,  // the game's minimap size, for the mod's icons on it
@@ -307,6 +308,12 @@ struct OverlayAppState {
     std::vector<ProgressCopy> progressCopies;
     int restoreArmed = -1;
     double restoreArmedAt = 0.0;  // on animTime
+
+    // Resync to the loaded save (#26): asked at the first click, done at the second; then the game is read
+    // again, which takes a few seconds (resyncWaiting until its answer comes).
+    bool resyncArmed = false;
+    double resyncArmedAt = 0.0;  // on animTime
+    bool resyncWaiting = false;
 
     void readProgressCopies() {
         progressCopies = ProgressStore::copies(data.progressPath);
@@ -617,7 +624,7 @@ struct OverlayAppState {
                  SET_KEY_0 + static_cast<int>(KeyAction::Teleport), SET_KEY_0 + static_cast<int>(KeyAction::Overlay),
                  SET_KEY_0 + static_cast<int>(KeyAction::Source), SET_KEY_0 + static_cast<int>(KeyAction::Route),
                  SET_PAD_MENU, SET_KEYS_RESET},
-                {SET_GAME_SYNC, SET_COLLECT_SOUND, SET_RESTORE},
+                {SET_GAME_SYNC, SET_COLLECT_SOUND, SET_RESTORE, SET_RESYNC},
                 {SET_AUTO_SYNC, SET_SYNC_DELAY_PLUS, SET_OFFSET_X_PLUS, SET_OFFSET_Y_PLUS, SET_OFFSET_RESET,
                  SET_UPDATE_CHECK, SET_SETUP_GUIDE},
             };

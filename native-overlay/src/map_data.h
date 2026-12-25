@@ -212,6 +212,9 @@ public:
     bool saveProgress(int tries = 6);
     // Goes back to a copy (ProgressStore::restore), markers and counts included
     bool restoreProgress(const ProgressCopy& copy, const std::string& stamp);
+    // Resync to the loaded save (#26): unticks these markers. The progress as it was is kept first, as before
+    // a restoration, so the player can go back to it. Returns how many were unticked, -1 if nothing could be written.
+    int resyncProgress(const std::vector<std::string>& untick, const std::string& stamp);
     // Called every few seconds: writes what an earlier save could not
     void retryProgressSave();
     bool isCollected(const MarkerRef& ref) const;
