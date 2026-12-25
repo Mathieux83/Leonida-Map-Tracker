@@ -17,6 +17,7 @@ public:
         int photos = 0;
         bool written = false;  // false: the file cannot be written now, tried again every five seconds
         bool full = false;     // no picture kept: the limit is reached
+        SurveyRecord record;   // as written, its pictures named
     };
 
     SurveyRecorder(SurveyStore store, Open open, bool ownThread = true);
@@ -29,6 +30,8 @@ public:
     // The last pictures are kept for this survey, with one of now. nowOnly: that one alone (the photo key)
     void keep(uint32_t serial, uint64_t atMs, bool nowOnly = false);
     void write(uint32_t serial, SurveyRecord record);
+    // The survey again, without one of its pictures, which is then deleted
+    void removePhoto(SurveyRecord record, const std::string& photo);
     std::vector<Result> takeResults();
     void stop();  // what waits is written first
 

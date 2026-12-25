@@ -194,7 +194,8 @@ void startTeleport(ActiveTeleport& tp, const lmap::TeleportRequest& req) {
     tp.req = req;
     tp.target = target;
     tp.origin = origin;
-    tp.hold = vh::Vector3{static_cast<float>(req.wx), static_cast<float>(req.wy), kTeleportHoldZ, 0.0f};
+    tp.hold = vh::Vector3{static_cast<float>(req.wx), static_cast<float>(req.wy),
+                          req.hasZ ? std::max(kTeleportHoldZ, req.z + 20.0f) : kTeleportHoldZ, 0.0f};
     tp.hasVelocity = vh::nativeAvailable(ID_SET_ENTITY_VELOCITY);
     tp.hasWater = vh::nativeAvailable(ID_GET_WATER_HEIGHT_NO_WAVES);
     tp.wait.start(GetTickCount64());
@@ -225,8 +226,17 @@ void tickTeleport(ActiveTeleport& tp) {
     const bool giveUp = action == lmap::TeleportWait::Action::GiveUp;
     const lmap::TeleportFloor floor = probeFloor(tp.hold, tp.hasWater);
     float finalZ = 0.0f;
-    const bool arrived = lmap::teleportArrivalZ(
-        floor, tp.groundWorks && (giveUp || tp.wait.waterAlone(nowMs)), finalZ);
+    bool arrived = false;
+    if (tp.req.hasZ) {
+        float gz = 0.0f;
+        vh::Vector3 normal{};
+        const vh::Vector3 from{tp.hold.x, tp.hold.y, tp.req.z + 0.5f, 0.0f};
+        const bool found = getGroundZAndNormal(from, &gz, &normal) && std::isfinite(gz);
+        arrived = lmap::teleportKnownZ(found, gz, tp.req.z, finalZ);
+    }
+    // That floor may load a little after the ground below
+    if (!arrived && tp.req.hasZ && !giveUp && tp.wait.elapsedMs(nowMs) < 2500) return;
+    if (!arrived) arrived = lmap::teleportArrivalZ(floor, tp.groundWorks && (giveUp || tp.wait.waterAlone(nowMs)), finalZ);
     if (!arrived && !giveUp) return;
     vh::log("Teleport to (%.0f, %.0f): %s after %llu ms, collision %d ticks, ground %s %.1f, water %s %.1f, ground function %s",
             tp.hold.x, tp.hold.y, arrived ? "arrived" : "given up",

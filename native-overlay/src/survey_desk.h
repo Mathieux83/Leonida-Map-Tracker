@@ -16,7 +16,8 @@ namespace lmap {
 // written stays in the folder "releves" beside progress.json.
 class SurveyDesk {
 public:
-    void init(const GameItemMap& items);
+    // Reads the surveys and the cards' changes, and places the markers
+    void init(OverlayAppState& st, const GameItemMap& items);
     // The game sync has just matched a find by position. hash: the id, or the category of a find only counted
     void matched(uint32_t hash, const std::string& marker, bool learnt);
     // Every turn of the loop, after the game sync
@@ -26,6 +27,9 @@ public:
 
 private:
     std::string newId();
+    void openRecorder(OverlayAppState& st);
+    // By its surveys, when nothing else was decided for that marker. True: moved
+    static bool placeBySurvey(OverlayAppState& st, const std::string& key);
     void photoKey(OverlayAppState& st, const PlayerTelemetry& tel, uint64_t nowMs, uint32_t build);
     void tellResults(OverlayAppState& st);
 
@@ -36,7 +40,7 @@ private:
     uint32_t m_count = 0;      // for the ids
     uint32_t m_keySerial = 0;  // surveys of the key: numbered from kKeySerials, pickups below it
     std::wstring m_keyTitle;
-    uint64_t m_lookNextMs = 0;
+    uint64_t m_lookNextMs = 0, m_retryMs = 0;
     double m_lastX = 0.0, m_lastY = 0.0;
     bool m_hadPlace = false, m_failTold = false, m_fullTold = false;
 };

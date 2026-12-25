@@ -1,9 +1,20 @@
 #include "game_capture.h"
+
+namespace lmap {
+double brightness(const Picture& p) {
+    if (p.bgra.size() < 4) return 0.0;
+    uint64_t sum = 0, count = 0;
+    for (size_t i = 0; i + 3 < p.bgra.size(); i += 4 * 97, ++count) sum += (p.bgra[i] + p.bgra[i + 1] * 2u + p.bgra[i + 2]) / 4u;
+    return static_cast<double>(sum) / static_cast<double>(count);
+}
+}  // namespace lmap
+
 #ifndef _MSC_VER
 
 namespace lmap {
 std::unique_ptr<PictureSource> makeGameCapture(HWND) { return nullptr; }
 std::vector<uint8_t> encodeJpeg(const Picture&, float) { return {}; }
+bool decodePhoto(const std::filesystem::path&, int, Picture&) { return false; }
 }  // namespace lmap
 
 #else
@@ -226,6 +237,28 @@ std::vector<uint8_t> encodeJpeg(const Picture& p, float quality) {
     ULONG got = 0;
     if (FAILED(stream->Read(out.data(), static_cast<ULONG>(out.size()), &got)) || got != out.size()) return {};
     return out;
+}
+
+bool decodePhoto(const std::filesystem::path& file, int maxWidth, Picture& out) {
+    ComPtr<IWICImagingFactory> wic;
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    ComPtr<IWICBitmapScaler> scaler;
+    ComPtr<IWICFormatConverter> converted;
+    UINT w = 0, h = 0;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) ||
+        FAILED(wic->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)) ||
+        FAILED(decoder->GetFrame(0, &frame)) || FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0 || w > 16384 || h > 16384) return false;
+    const UINT toW = std::min<UINT>(w, static_cast<UINT>(maxWidth));
+    const UINT toH = std::max<UINT>(1, static_cast<UINT>(static_cast<uint64_t>(h) * toW / w));
+    if (FAILED(wic->CreateBitmapScaler(&scaler)) || FAILED(scaler->Initialize(frame.Get(), toW, toH, WICBitmapInterpolationModeFant)) ||
+        FAILED(wic->CreateFormatConverter(&converted)) ||
+        FAILED(converted->Initialize(scaler.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0.0,
+                                     WICBitmapPaletteTypeCustom))) return false;
+    out.w = static_cast<int>(toW);
+    out.h = static_cast<int>(toH);
+    out.bgra.resize(static_cast<size_t>(toW) * toH * 4);
+    return SUCCEEDED(converted->CopyPixels(nullptr, toW * 4, static_cast<UINT>(out.bgra.size()), out.bgra.data()));
 }
 
 }  // namespace lmap

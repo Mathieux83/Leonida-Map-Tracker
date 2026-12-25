@@ -26,6 +26,9 @@ add_library(LeonidaNativeMap SHARED
     native-overlay/src/ui_renderer.cpp
     native-overlay/src/overlay_window.cpp
     native-overlay/src/update_check.cpp
+    native-overlay/src/marker_edits.cpp
+    native-overlay/src/survey_index.cpp
+    native-overlay/src/photo_view.cpp
     native-overlay/src/survey_store.cpp
     native-overlay/src/survey_recorder.cpp
     native-overlay/src/survey_desk.cpp
@@ -72,6 +75,11 @@ add_executable(leonida_native_verify
     native-overlay/src/tile_manager.cpp
     native-overlay/src/input_controller.cpp
     native-overlay/src/ui_renderer.cpp
+    native-overlay/src/marker_edits.cpp
+    native-overlay/src/survey_index.cpp
+    native-overlay/src/photo_view.cpp
+    native-overlay/src/game_capture.cpp
+    native-overlay/src/survey_store.cpp
 )
 target_compile_definitions(leonida_native_verify PRIVATE
     UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
@@ -82,7 +90,7 @@ if (MSVC)
     target_link_options(leonida_native_verify PRIVATE /STACK:8388608)  # its main holds every test
 endif()
 target_link_libraries(leonida_native_verify PRIVATE
-    user32 gdi32 d3d11 dxgi d2d1 dwrite windowscodecs winmm shell32 ole32
+    user32 gdi32 d3d11 dxgi d2d1 dwrite windowscodecs winmm shell32 ole32 oleaut32 runtimeobject
 )
 
 # Standalone tests with mock game and controller APIs.
@@ -113,6 +121,9 @@ if (WIN32)
             native-overlay/src/survey_recorder.cpp
             native-overlay/src/survey_desk.cpp
             native-overlay/src/game_capture.cpp
+            native-overlay/src/marker_edits.cpp
+            native-overlay/src/survey_index.cpp
+            native-overlay/src/photo_view.cpp
         )
         target_compile_definitions(leonida_test_surveys PRIVATE
             UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS

@@ -12,6 +12,8 @@
 #include "delay_keys.h"
 #include "game_progress.h"
 #include "map_data.h"
+#include "survey_index.h"
+#include "text_box.h"
 #include "minimap_cam.h"
 #include "native_map_cam.h"
 #include "pad_menu.h"
@@ -83,6 +85,18 @@ enum ButtonId : int {
     BTN_DETAIL_ALIGN_PLAYER = 33,
     BTN_DETAIL_ROUTE = 34,
     BTN_DETAIL_TOUR = 35,
+    // Its pictures, place and note (surveys, marker_edits.h)
+    BTN_PHOTO_PREV = 210,
+    BTN_PHOTO_NEXT = 211,
+    BTN_PHOTO_MAIN = 212,
+    BTN_PHOTO_DELETE = 213,  // twice
+    BTN_PLACE_HERE = 214,
+    BTN_PLACE_ORIGINAL = 215,
+    BTN_NOTE_EDIT = 216,
+    BTN_NOTE_SAVE = 217,
+    BTN_NOTE_CANCEL = 218,
+    BTN_NOTE_ORIGINAL = 219,
+    BTN_NOTE_BOX = 220,
     BTN_DETAIL_REVEAL = 36,  // the exact spot of a marker shown in a search circle
 
     // Settings items (clickable + keyboard adjustable)
@@ -159,6 +173,45 @@ struct OverlayAppState {
     Config cfg;
     Translations texts;  // interface texts of cfg.uiLanguage over the built-in English
     MapDataStore data;
+    MarkerEdits edits;    // what the player changed of the markers, over the data
+    SurveyIndex surveys;
+
+    // The pictures of the card shown
+    struct Card {
+        std::string key;
+        std::vector<std::string> photos;
+        int index = 0;
+        bool deleteArmed = false;
+    };
+    Card card;
+    std::unordered_set<std::string> badPhotos;  // gone or damaged: not shown again this session
+    std::string photoToDelete;  // asked by the card, done by SurveyDesk
+    void refreshCard(const Marker& m) {
+        if (card.key != m.progressKey) card = Card{m.progressKey, {}, 0, false};
+        const MarkerEdit* e = edits.find(m.progressKey);
+        card.photos = surveys.photos(m.progressKey, e ? e->mainPhoto : std::string{});
+        std::erase_if(card.photos, [this](const std::string& p) { return badPhotos.count(p) != 0; });
+        card.index = std::clamp(card.index, 0, std::max(0, static_cast<int>(card.photos.size()) - 1));
+    }
+
+    // The note being written, on the card of the pinned marker
+    bool noteEditing = false;
+    bool noteLeaveAsked = false;
+    std::string noteKey;
+    std::wstring noteBefore;
+    TextBox note;
+    float noteScroll = 0.0f;
+    size_t noteAbove = 0, noteBelow = 0;  // the caret one shown line up and down, worked out as it is drawn
+    bool noteLines = false;               // those two are known
+    bool noteClicked = false;             // a click in the box, turned into a caret as it is drawn
+    float noteClickX = 0.0f, noteClickY = 0.0f;
+    std::unordered_map<std::string, std::wstring> noteDrafts;  // left by the menu closing, not by the player
+    void leaveNote(bool keepDraft) {
+        if (!noteEditing) return;
+        noteEditing = false;
+        if (keepDraft && note.text() != noteBefore) noteDrafts[noteKey] = note.text();
+        else noteDrafts.erase(noteKey);
+    }
 
     // Live native world map camera snapshot (updated at display refresh rate)
     NativeMapSnapshot nativeMap;
@@ -339,7 +392,7 @@ struct OverlayAppState {
     }
 
     bool typingText() const {
-        return searchFocused || presetNaming || setupNaming || keyCapture >= 0 || animTime < keyQuietUntil;
+        return noteEditing || searchFocused || presetNaming || setupNaming || keyCapture >= 0 || animTime < keyQuietUntil;
     }
     void leavePresetEditing() {
         presetNaming = false;

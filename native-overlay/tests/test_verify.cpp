@@ -3884,7 +3884,7 @@ int main(int argc, char** argv) {
         CHECK(st.data.presets[0].name.size() <= lmap::MapDataStore::kMaxPresetName);
         CHECK(shown(P0 + static_cast<int>(lmap::MapDataStore::kMaxPresets) - 1) && shown(lmap::BTN_USER_PRESET_ADD));
         for (const auto& b : st.buttons) {
-            if (b.id < lmap::BTN_USER_PRESET_ADD) continue;
+            if (b.id < lmap::BTN_USER_PRESET_ADD || b.id >= lmap::BTN_PHOTO_PREV) continue;  // those of the card are elsewhere
             CHECK(b.rect.left >= st.menuRect.left && b.rect.right <= st.menuRect.right && b.rect.bottom <= st.menuRect.bottom);
         }
         CHECK(st.listRect.bottom - st.listRect.top > 300.0f);
@@ -5103,6 +5103,128 @@ int main(int argc, char** argv) {
             CHECK(!st.cfg.surveys);
             st.listScroll = scroll;
             draw();
+        }
+        {
+            // The card: pictures, place and note of the player's own (marker_edits.h)
+            using namespace lmap;
+            const auto baseBefore = st.baseDir;
+            const auto pinnedBefore = st.pinnedMarker;
+            const int circleBefore = st.data.searchCircleM;
+            st.baseDir = std::filesystem::temp_directory_path() / "leonida_test_card";
+            std::filesystem::remove_all(st.baseDir);
+            std::filesystem::create_directories(st.baseDir / "releves" / "photos");
+            st.edits.load(st.baseDir / "releves" / "fiches.json");
+            const std::string key = "mg:1097923";
+            const MarkerRef ref = st.data.refOf(key);
+            CHECK(ref.valid());
+            const Marker origin = *st.data.getMarker(ref);
+            const auto has = [&](int id) { return std::any_of(st.buttons.begin(), st.buttons.end(), [&](const auto& b) { return b.id == id; }); };
+            const auto press = [&](int id) {
+                const auto b = std::find_if(st.buttons.begin(), st.buttons.end(), [&](const auto& x) { return x.id == id; });
+                if (b == st.buttons.end()) return false;
+                click((b->rect.left + b->rect.right) * 0.5f, (b->rect.top + b->rect.bottom) * 0.5f);
+                return true;
+            };
+            const auto drawPhoto = [&] { for (int i = 0; i < 40; ++i) { draw(); if (!ui.pictureUnfinished()) return true; Sleep(5); } return false; };
+            st.detailScroll = 0.0f;
+            st.pinnedMarker = ref;
+            draw();
+            CHECK(!has(BTN_PHOTO_DELETE) && !has(BTN_PLACE_HERE) && !has(BTN_PLACE_ORIGINAL) && has(BTN_NOTE_EDIT));
+            const float plain = st.detailRect.bottom - st.detailRect.top;
+            SurveyRecord r;
+            r.id = "a"; r.marker = key; r.link = MarkerLink::Near; r.x = origin.wx + 12.0; r.y = origin.wy; r.z = 5.0;
+            for (int i = 0; i < 3; ++i) {
+                Picture p;
+                p.w = 640; p.h = 360;
+                for (int y = 0; y < p.h; ++y) for (int x = 0; x < p.w; ++x) {
+                    const uint8_t v = static_cast<uint8_t>(60 + 40 * i + (x / 40 + y / 40) % 2 * 60);
+                    p.bgra.insert(p.bgra.end(), {v, static_cast<uint8_t>(v / 2), static_cast<uint8_t>(255 - v), 255});
+                }
+                const auto jpeg = encodeJpeg(p);
+                r.photos.push_back("a-" + std::to_string(i) + ".jpg");
+                std::ofstream(st.baseDir / "releves" / "photos" / r.photos.back(), std::ios::binary).write(reinterpret_cast<const char*>(jpeg.data()), static_cast<std::streamsize>(jpeg.size()));
+            }
+            r.photos.push_back("gone.jpg");
+            st.surveys.add(r);
+            for (int look = 0; look < 4; ++look) {
+                st.cfg.iconStyle = look;
+                CHECK(drawPhoto());
+                saveShot(d2dCtx.Get(), rt.Get(), ("fiche-photo-" + std::to_string(look)).c_str());
+            }
+            CHECK(st.detailRect.bottom - st.detailRect.top > plain + 150.0f && st.detailRect.bottom <= st.viewH);
+            CHECK(st.card.photos.size() == 4 && press(BTN_PHOTO_NEXT) && st.card.index == 1);
+            CHECK(press(BTN_PHOTO_MAIN) && st.card.index == 0);
+            draw();
+            CHECK(st.card.photos.front() == "a-1.jpg" && st.edits.find(key)->mainPhoto == "a-1.jpg");
+            CHECK(press(BTN_PHOTO_DELETE) && st.photoToDelete.empty());
+            draw();
+            CHECK(press(BTN_PHOTO_NEXT));  // something else: no longer armed
+            draw();
+            CHECK(press(BTN_PHOTO_PREV) && press(BTN_PHOTO_DELETE) && st.photoToDelete.empty());
+            draw();
+            CHECK(press(BTN_PHOTO_DELETE) && st.photoToDelete == "a-1.jpg");
+            draw();
+            CHECK(st.card.photos.size() == 3 && !(st.edits.find(key) && !st.edits.find(key)->mainPhoto.empty()));
+            CHECK(press(BTN_PHOTO_PREV));  // to the one that is gone
+            CHECK(drawPhoto());
+            CHECK(st.card.photos.size() == 2);  // passed over
+
+            CHECK(press(BTN_PLACE_HERE) && st.data.getMarker(ref)->wx == r.x && st.data.getMarker(ref)->moved);
+            draw();
+            saveShot(d2dCtx.Get(), rt.Get(), "fiche-precisee");
+            CHECK(!has(BTN_PLACE_HERE) && press(BTN_PLACE_ORIGINAL) && st.data.getMarker(ref)->wx == origin.wx);
+            draw();
+            CHECK(has(BTN_PLACE_HERE));
+
+            // The note: every key is its own, given up only when asked twice, kept when the menu goes
+            CHECK(press(BTN_NOTE_EDIT) && st.noteEditing && st.typingText());
+            draw();
+            const std::wstring guide = st.note.text();
+            const bool collected = st.data.getMarker(ref)->collectedCached;
+            for (wchar_t c : std::wstring(L"CGNUP")) {
+                input.onKeyDown(st, bridge, tel, c);
+                input.onChar(st, c);
+            }
+            input.onKeyDown(st, bridge, tel, VK_RETURN);
+            input.onChar(st, L'\r');
+            input.onChar(st, L'é');
+            CHECK(st.note.text() == guide + L"CGNUP\né" && st.menuOpen && st.data.getMarker(ref)->collectedCached == collected);
+            draw();
+            CHECK(st.noteLines);
+            saveShot(d2dCtx.Get(), rt.Get(), "fiche-note");
+            input.onKeyDown(st, bridge, tel, VK_UP);
+            CHECK(st.note.caret() < st.note.text().size());
+            draw();
+            input.onKeyDown(st, bridge, tel, VK_ESCAPE);
+            CHECK(st.noteEditing);
+            CHECK(!press(BTN_DETAIL_COLLECT) && st.noteEditing);
+            click(st.listRect.left + 60.0f, st.listRect.top + 40.0f);
+            CHECK(st.noteEditing && st.pinnedMarker == ref);
+            st.leaveNote(true);  // as the menu closes
+            draw();
+            CHECK(press(BTN_NOTE_EDIT) && st.note.text() == guide + L"CGNUP\né");
+            draw();
+            CHECK(press(BTN_NOTE_SAVE) && !st.noteEditing && st.data.getMarker(ref)->displayDescription() == guide + L"CGNUP\né");
+            draw();
+            CHECK(press(BTN_NOTE_EDIT));
+            input.onKeyDown(st, bridge, tel, VK_ESCAPE);  // nothing changed: at once
+            CHECK(!st.noteEditing);
+            draw();
+            CHECK(press(BTN_NOTE_EDIT));
+            draw();
+            CHECK(press(BTN_NOTE_ORIGINAL) && st.data.getMarker(ref)->wnoteOwn.empty());
+            // In a search circle: neither picture, place nor note
+            st.data.searchCircleM = 100;
+            draw();
+            if (st.data.vague(*st.data.getMarker(ref))) CHECK(!has(BTN_PHOTO_DELETE) && !has(BTN_PLACE_HERE) && !has(BTN_NOTE_EDIT));
+            st.data.searchCircleM = circleBefore;
+            st.data.applyEdit(key, nullptr);
+            st.surveys = {};
+            st.edits = {};
+            st.pinnedMarker = pinnedBefore;
+            st.baseDir = baseBefore;
+            draw();
+            std::printf("[PASS] Card: pictures, place and note of the player's own\n");
         }
         {
             // The search circle in the settings: a click goes to the next size

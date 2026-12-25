@@ -55,6 +55,8 @@ struct TeleportRequest {
     bool pending = false;
     double wx = 0.0;
     double wy = 0.0;
+    bool hasZ = false;  // the height a player stood at there (surveys)
+    float z = 0.0f;
     std::string label;
     // Texts of the player's language (UTF-8), chosen by the overlay thread for the script thread
     std::string notReadyText;
@@ -263,11 +265,13 @@ struct SharedBridge {
 
     void requestTeleport(double wx, double wy, const std::string& label,
                          const std::string& notReadyText, const std::string& failedText,
-                         const std::string& doneFormat) {
+                         const std::string& doneFormat, bool hasZ = false, float z = 0.0f) {
         std::lock_guard<std::mutex> lk(tpMtx);
         tpReq.pending = true;
         tpReq.wx = wx;
         tpReq.wy = wy;
+        tpReq.hasZ = hasZ;
+        tpReq.z = z;
         tpReq.label = label;
         tpReq.notReadyText = notReadyText;
         tpReq.failedText = failedText;

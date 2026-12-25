@@ -43,6 +43,9 @@ public:
     // The file's name; empty: not written
     std::string writePhoto(const std::string& id, int n, const std::vector<uint8_t>& jpeg);
 
+    // Taken away by the player
+    bool removePhoto(const std::string& name);
+
 private:
     std::filesystem::path m_folder;
     uint64_t m_max;

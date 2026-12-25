@@ -4,6 +4,7 @@
 #include <dwrite.h>
 #include <wrl/client.h>
 #include "app_state.h"
+#include "photo_view.h"
 #include "pin_sprites.h"
 #include "tile_manager.h"
 #include "ui_theme.h"
@@ -19,7 +20,7 @@ public:
                 const PlayerTelemetry& tel, float viewW, float viewH);
 
     // The last picture still has stand-ins for some pins: it must be drawn again even if nothing moves
-    bool pictureUnfinished() const { return m_pinSprites.waiting(); }
+    bool pictureUnfinished() const { return m_pinSprites.waiting() || m_photoMissing; }
     // Alpha of the black the picture starts from (0: see-through)
     void setBackdrop(float alpha) { m_backdrop = alpha; }
 
@@ -67,6 +68,13 @@ private:
     void drawValue(ID2D1DeviceContext* dc, const D2D1_RECT_F& r, const std::wstring& text, bool on);
     void drawSection(ID2D1DeviceContext* dc, const D2D1_RECT_F& r, const std::wstring& text, bool open, bool hovered);
     void drawThemeButtons(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons, float x0, float x1, float y);
+
+    float cardPhoto(ID2D1DeviceContext* dc, OverlayAppState& st, float x0, float x1, float y, float h);
+    void renderNoteBox(ID2D1DeviceContext* dc, OverlayAppState& st, const D2D1_RECT_F& box);
+    PhotoView m_photo;
+    std::shared_ptr<const Picture> m_photoOf;  // what the bitmap was made from
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> m_photoBitmap;
+    bool m_photoMissing = false;  // the card was drawn while its picture was still being read
 
     UiLook m_look = UiLook::Neon;
     // Ember's textures, small pictures rather than brushes: the PengVIn build only draws pictures and plain colours

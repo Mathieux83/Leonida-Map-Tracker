@@ -440,6 +440,7 @@ void OverlayWindow::setMenuMode(bool open, bool refocusGame) {
     m_state.menuOpen = open;
     m_state.searchFocused = false;
     m_state.leavePresetEditing();
+    m_state.leaveNote(true);
     // An installation from before the guide: asked once about updates, when the player opens the menu
     if (open && !m_state.setupOpen && m_state.cfg.setupDone && m_state.cfg.updateCheck < 0) startSetup(m_state, true);
     if (m_bridge) {
@@ -552,7 +553,7 @@ void OverlayWindow::threadMain() {
     learnedItems.load(m_state.baseDir / "learned_items.txt");
     vh::log("Game sync: %zu known items, %zu learnt by position, %s", gameItems.items().size(),
             learnedItems.size(), m_state.cfg.gameSync ? "enabled" : "disabled in settings");
-    if (hasGameItems) m_surveys.init(gameItems);
+    m_surveys.init(m_state, gameItems);
     std::vector<uint32_t> foundHashes;
     std::vector<std::string> foundKeys;
     GameSyncResolver gameSyncResolver;
@@ -1100,6 +1101,9 @@ void OverlayWindow::threadMain() {
                     }
                     t.wx = n.wx;
                     t.wy = n.wy;
+                    if (const MarkerEdit* e = m_state.edits.find(n.progressKey); e && e->hasPlace) {  // moved: another blip
+                        t.id = std::hash<std::string>{}(std::to_string(t.id) + "|" + e->survey);
+                    }
                     if (n.vague) {
                         t.radius = static_cast<float>(m_state.data.searchCircleM);
                         t.id = std::hash<std::string>{}(std::to_string(t.id) + "|circle" + std::to_string(m_state.data.searchCircleM));
@@ -1279,7 +1283,7 @@ LRESULT OverlayWindow::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         case WM_KEYDOWN:
             if (m_state.menuOpen && m_bridge) {
                 const bool repeat = (lParam & (1 << 30)) != 0;
-                if (repeat && !repeatsWhileHeld(wParam)) return 0;
+                if (repeat && !repeatsWhileHeld(wParam) && !m_state.noteEditing) return 0;
                 m_input.onKeyDown(m_state, *m_bridge, m_bridge->readTelemetry(), wParam);
                 return 0;
             }

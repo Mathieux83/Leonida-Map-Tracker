@@ -1,4 +1,5 @@
 #include "survey_store.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -111,6 +112,18 @@ bool SurveyStore::photoRoom(uint64_t bytes) {
         }
     }
     return m_photoBytes + bytes <= m_max;
+}
+
+bool SurveyStore::removePhoto(const std::string& name) {
+    if (name.empty() || std::filesystem::path(name).filename() != std::filesystem::path(name) || name.find("..") != std::string::npos) return false;
+    photoRoom(0);  // counted before
+    std::error_code ec;
+    const auto path = m_folder / "photos" / name;
+    const auto size = std::filesystem::file_size(path, ec);
+    const bool known = !ec;
+    if (!std::filesystem::remove(path, ec)) return false;
+    if (known) m_photoBytes -= std::min<uint64_t>(m_photoBytes, size);
+    return true;
 }
 
 std::string SurveyStore::writePhoto(const std::string& id, int n, const std::vector<uint8_t>& jpeg) {
