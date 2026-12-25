@@ -1,4 +1,5 @@
 #pragma once
+#include <windows.h>  // __stdcall, which PengVIn's stand-in takes away
 #include <memory>
 #include <mutex>
 #include <string>
