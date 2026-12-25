@@ -207,6 +207,21 @@ Tras un hallazgo puede tardar desde unos segundos hasta un minuto. Quédate cerc
 
 Con otro build, la visualización en el mapa, la sincronización y los iconos del minimapa se desactivan solos.
 
+### Mods probados juntos
+
+Funcionaron con el mapa en la misma partida, sin errores en el registro de VISE (25 de diciembre de 2026, mapa 1.41). Haz clic en un nombre para abrir la página del mod.
+
+| Mod | Versión probada | Para qué sirve |
+|---|---|---|
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.0.2 | Ejecuta el juego |
+| [VISE](https://github.com/letilav0/VISE) | 0.9.10 | Hace funcionar los demás mods |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Menú de opciones y trucos |
+| [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Casas, coches y negocios que se compran desde el teléfono |
+| [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Primera persona con el mando |
+| [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Logros dentro del juego |
+
+[Ajustes para evitar conflictos (en inglés)](docs/MODS-COMPATIBLES.md#english)
+
 ## Privacidad y seguridad
 
 El mod **solo se conecta a internet si permites los avisos de nuevas versiones** (`update_check`). En ese caso consulta su página de GitHub una vez por inicio. No envía nada sobre ti ni sobre tu juego, pero GitHub, como cualquier web, ve tu dirección IP. No descarga ni instala nada.

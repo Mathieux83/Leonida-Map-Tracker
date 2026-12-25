@@ -207,6 +207,21 @@ Po znalezisku może to potrwać od kilku sekund do minuty. Zostań w tym czasie 
 
 Przy innym buildzie wyświetlanie na mapie, synchronizacja i ikony na minimapie same się wyłączają.
 
+### Mody przetestowane razem
+
+Działały z mapą w tej samej sesji gry, bez błędów w dzienniku VISE (25 grudnia 2026, mapa 1.41). Kliknij nazwę, aby otworzyć stronę moda.
+
+| Mod | Testowana wersja | Do czego służy |
+|---|---|---|
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.0.2 | Uruchamia grę |
+| [VISE](https://github.com/letilav0/VISE) | 0.9.10 | Uruchamia pozostałe mody |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Menu opcji i trainer |
+| [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Domy, samochody i firmy kupowane przez telefon |
+| [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Widok z pierwszej osoby na padzie |
+| [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Osiągnięcia w grze |
+
+[Ustawienia, które zapobiegają konfliktom (po angielsku)](docs/MODS-COMPATIBLES.md#english)
+
 ## Prywatność i bezpieczeństwo
 
 Mod łączy się z internetem **tylko wtedy, gdy pozwolisz na powiadomienia o nowych wersjach** (`update_check`). Wtedy raz na uruchomienie otwiera swoją stronę na GitHubie. Nie wysyła nic o tobie ani o twojej grze, ale GitHub, jak każda strona, widzi twój adres IP. Niczego nie pobiera i niczego nie instaluje.

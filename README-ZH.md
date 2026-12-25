@@ -207,6 +207,21 @@
 
 如果是其他游戏版本，地图显示、同步和小地图图标会自动关闭。
 
+### 一起测试过的模组
+
+它们与地图在同一次游戏中一起运行，VISE 日志中没有错误（2026 年 12 月 25 日，地图 1.41）。点击名称即可打开模组页面。
+
+| 模组 | 测试版本 | 用途 |
+|---|---|---|
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.0.2 | 运行游戏 |
+| [VISE](https://github.com/letilav0/VISE) | 0.9.10 | 让其他模组运行 |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | 选项与修改器菜单 |
+| [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | 用手机购买房屋、汽车和商铺 |
+| [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | 用手柄切换第一人称视角 |
+| [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | 游戏内成就 |
+
+[避免冲突的设置（英文）](docs/MODS-COMPATIBLES.md#english)
+
 ## 隐私与安全
 
 模组**只有在你允许新版本提醒时才会联网**（`update_check`）。这时它每次启动会访问一次自己的 GitHub 页面。它不会发送任何关于你或你游戏的信息，但 GitHub 会像任何网站一样看到你的 IP 地址。它不会下载或安装任何东西。

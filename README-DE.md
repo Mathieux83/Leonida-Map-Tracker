@@ -207,6 +207,21 @@ Nach einem Fund kann es ein paar Sekunden bis eine Minute dauern. Bleib so lange
 
 Mit einem anderen Build schalten sich Kartenanzeige, Abgleich und Minimap-Symbole selbst ab.
 
+### Zusammen getestete Mods
+
+Sie liefen mit der Karte in derselben Spielsitzung, ohne Fehler im Protokoll von VISE (25. Dezember 2026, Karte 1.41). Ein Klick auf den Namen öffnet die Seite der Mod.
+
+| Mod | Getestete Version | Wozu sie dient |
+|---|---|---|
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.0.2 | Startet das Spiel |
+| [VISE](https://github.com/letilav0/VISE) | 0.9.10 | Lässt die anderen Mods laufen |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Options- und Trainer-Menü |
+| [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Häuser, Autos und Geschäfte über das Handy kaufen |
+| [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Egoperspektive mit dem Controller |
+| [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Erfolge im Spiel |
+
+[Einstellungen, die Konflikte vermeiden (Englisch)](docs/MODS-COMPATIBLES.md#english)
+
 ## Datenschutz und Sicherheit
 
 Die Mod geht **nur ins Internet, wenn du Hinweise auf neue Versionen erlaubst** (`update_check`). Dann ruft sie einmal je Start ihre GitHub-Seite auf. Sie sendet nichts über dich oder dein Spiel, GitHub sieht aber wie jede Website deine IP-Adresse. Sie lädt nichts herunter und installiert nichts.
