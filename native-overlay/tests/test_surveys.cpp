@@ -12,6 +12,11 @@
 #include "../src/survey_recorder.h"
 #include "../src/survey_rules.h"
 #include "../src/survey_store.h"
+#include "../src/marker_edits.h"
+#include "../src/photo_view.h"
+#include "../src/survey_index.h"
+#include "../src/teleport_plan.h"
+#include "../src/text_box.h"
 
 #define CHECK(expr) do { \
     if (!(expr)) { \
@@ -165,6 +170,7 @@ int testSurveyRules() {
 struct FakeWorld {
     int grabs = 0, opened = 0;
     bool works = true, exists = true;
+    int shade = -1;  // -1: brighter at each picture
 };
 class FakeSource : public PictureSource {
 public:
@@ -174,7 +180,7 @@ public:
         if (!m_w.works) return false;
         out.w = 16;
         out.h = 8;
-        out.bgra.assign(16 * 8 * 4, static_cast<uint8_t>(m_w.grabs * 10));
+        out.bgra.assign(16 * 8 * 4, static_cast<uint8_t>(m_w.shade >= 0 ? m_w.shade : 10 + m_w.grabs * 10 % 200));
         return true;
     }
 private:
@@ -224,7 +230,7 @@ int testSurveyRecorder() {
     CHECK(all.size() == 1 && all[0].photos.size() == 5);
     UINT w = 0, h = 0;
     const int first = jpegGrey(dir / "photos" / all[0].photos[0], w, h);
-    CHECK(w == 16 && h == 8 && std::abs(first - 90) <= 4);  // the ninth, of 9 s
+    CHECK(w == 16 && h == 8 && std::abs(first - 100) <= 4);  // the ninth, of 9 s
 
     // Two within a second: each its own pictures
     rec.keep(2, 10700);
@@ -306,6 +312,28 @@ int testSurveyRecorder() {
     rec.step(90100);
     const auto twice = SurveyStore(dir).readAll().back();
     CHECK(!once.photos.empty() && twice.id == "w" && twice.marker == "mg:20" && twice.photos == once.photos && world.grabs == grabsThen);
+
+    // The black screen of a card opening is left out; alone, it is all there is. A picture taken away by the player
+    world.shade = 40;
+    for (uint64_t t = 95000; t <= 99000; t += 250) rec.step(t);
+    world.shade = 0;
+    rec.keep(21, 99500);
+    r.id = "n"; r.marker.clear(); rec.write(21, r);
+    rec.step(99500);
+    SurveyRecord lit = SurveyStore(dir).readAll().back();
+    CHECK(lit.id == "n" && lit.photos.size() == 4);
+    rec.keep(22, 99700, true);
+    r.id = "o"; rec.write(22, r);
+    rec.step(99700);
+    CHECK(SurveyStore(dir).readAll().back().photos.size() == 1);
+    const std::string gone = lit.photos[1];
+    CHECK(std::filesystem::exists(dir / "photos" / gone));
+    rec.removePhoto(lit, gone);
+    rec.step(99900);
+    all = SurveyStore(dir).readAll();
+    lit = *std::find_if(all.begin(), all.end(), [](const SurveyRecord& x) { return x.id == "n"; });
+    CHECK(lit.photos.size() == 3 && !std::filesystem::exists(dir / "photos" / gone));
+    CHECK(!SurveyStore(dir).removePhoto("../releves.jsonl") && !SurveyStore(dir).removePhoto("..") && std::filesystem::exists(dir / "releves.jsonl"));
 
     // Stopped with one waiting, with its own thread
     const auto dir2 = freshFolder("recorder2");
@@ -420,6 +448,242 @@ int testSurveySettings() {
     std::printf("[PASS] Survey settings\n");
     return 0;
 }
+int testMarkerEdits() {
+    const auto path = freshFolder("edits é") / "fiches.json";
+    MarkerEdits a;
+    CHECK(a.load(path) == FileRead::Absent && a.all().empty());
+    MarkerEdit place;
+    place.hasPlace = true;
+    place.x = -2778.15; place.y = -6438.93; place.z = 5.27;
+    place.survey = "20261225-214931-4";
+    a.edit("mg:1") = place;
+    MarkerEdit note;
+    note.note = "Derri\xC3\xA8re le \"bar\"\nà gauche \\ \xF0\x9F\x8C\xB4";
+    note.noteLanguage = "fr";
+    note.noteDate = "20261225";
+    note.mainPhoto = "x-0.jpg";
+    a.edit("mg:2") = note;
+    a.edit("mg:gone-from-the-data").original = true;
+    a.edit("mg:3").note = "";  // nothing: not kept
+    CHECK(a.save() && a.all().size() == 3);
+    MarkerEdits b;
+    CHECK(b.load(path) == FileRead::Read && b.all().size() == 3);
+    CHECK(*b.find("mg:1") == place && *b.find("mg:2") == note && b.find("mg:gone-from-the-data")->original);
+
+    // Held: said, not written over, then written with what was there
+    b.edit("mg:4").note = "four";
+    HANDLE held = CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(held != INVALID_HANDLE_VALUE && !b.save());
+    MarkerEdits late;
+    CHECK(late.load(path, 0) == FileRead::Locked);
+    late.edit("mg:5").note = "five";
+    late.edit("mg:2").note = "newer";
+    CHECK(!late.save());
+    CloseHandle(held);
+    late.retry();
+    MarkerEdits c;
+    CHECK(c.load(path) == FileRead::Read && c.all().size() == 4 && c.find("mg:2")->note == "newer" && *c.find("mg:1") == place);
+    b.retry();
+    CHECK(c.load(path) == FileRead::Read && c.find("mg:4") && c.find("mg:1"));
+
+    // Damaged: the copy of before, the damaged one kept
+    { std::ofstream f(path, std::ios::binary | std::ios::trunc); f << "{\"mg:1\":{\"position\":{\"x\":1"; }
+    MarkerEdits d;
+    CHECK(d.load(path) == FileRead::Read && d.find("mg:1") && *d.find("mg:1") == place);
+    CHECK(std::filesystem::exists(withSuffix(path, L".damaged")));
+    std::printf("[PASS] Cards file\n");
+    return 0;
+}
+
+int testTextBox() {
+    TextBox t;
+    t.set(L"ab\r\ncd\te\x07");
+    CHECK(t.text() == L"ab\ncd e" && t.caret() == t.text().size());
+    t.caretAt(1);
+    t.insert(L"X");
+    CHECK(t.text() == L"aXb\ncd e" && t.caret() == 2);
+    t.end();
+    CHECK(t.caret() == 3);
+    t.down();
+    CHECK(t.caret() == 7);
+    t.home();
+    CHECK(t.caret() == 4);
+    t.up();
+    CHECK(t.caret() == 0);
+    t.up();
+    t.left();
+    CHECK(t.caret() == 0);
+    const std::wstring palm = L"\xD83C\xDF34";
+    t.set(L"a" + palm + L"b");
+    t.left();
+    t.left();
+    CHECK(t.caret() == 1);
+    t.del();
+    CHECK(t.text() == L"ab");
+    t.insert(palm.substr(0, 1));  // typed: two messages
+    t.insert(palm.substr(1));
+    CHECK(t.text() == L"a" + palm + L"b");
+    t.caretAt(2);
+    CHECK(t.caret() == 1);
+    t.caretAt(3);
+    t.backspace();
+    CHECK(t.text() == L"ab" && t.caret() == 1);
+    t.set(std::wstring(999, L'x') + palm);
+    CHECK(t.text().size() == 999);  // half of it would fit
+    t.insert(palm.substr(0, 1));
+    CHECK(t.text().size() == 999);
+    t.insert(L"yz");
+    CHECK(t.text().size() == TextBox::kMax && t.text().back() == L'y');
+    t.insert(L"more");
+    CHECK(t.text().size() == TextBox::kMax);
+    std::printf("[PASS] Text box\n");
+    return 0;
+}
+
+int testCorrections() {
+    Marker card;
+    card.source = MapSource::MapGenie;
+    card.catId = 29173;
+    card.progressKey = "mg:1097923";
+    SurveyRecord r = sample();
+    r.marker = card.progressKey;
+    r.link = MarkerLink::Exact;
+    r.speedMs = 0.0f;
+    r.x = r.y = 0.0;
+    const auto at = [&](double metres) { card.ox = metres; return correctionFor(r, card); };
+    // Seen in game on 25 December
+    CHECK(at(7.5) == Correction::Automatic && at(6.6) == Correction::Automatic);
+    CHECK(at(1.6) == Correction::None && at(2.8) == Correction::None);
+    CHECK(at(60.0) == Correction::Automatic && at(61.0) == Correction::ToConfirm);
+    Marker hoop = card;
+    hoop.catId = 29011;
+    hoop.ox = 12.2;
+    CHECK(correctionFor(r, hoop) == Correction::ToConfirm);
+    for (int catId : {29093, 29182}) { hoop.catId = catId; CHECK(correctionFor(r, hoop) == Correction::ToConfirm); }
+    const SurveyRecord good = r;
+    r.link = MarkerLink::Near; CHECK(at(8.0) == Correction::ToConfirm); r = good;
+    r.byKey = true; CHECK(at(8.0) == Correction::ToConfirm); r = good;
+    r.onFoot = false; CHECK(at(8.0) == Correction::ToConfirm); r = good;
+    r.speedMs = 2.1f; CHECK(at(8.0) == Correction::ToConfirm); r = good;
+    r.link = MarkerLink::None; CHECK(at(8.0) == Correction::None); r = good;
+    r.cancelled = true; CHECK(at(8.0) == Correction::None); r = good;
+
+    // The marker's surveys: a sure one before a later one to confirm; written again, taken back
+    card.ox = 8.0;
+    SurveyIndex index;
+    r.id = "1"; r.photos = {"1-0.jpg", "1-1.jpg", "../../evil.jpg", "C:\\x.jpg"};
+    SurveyRecord first = r;
+    first.marker.clear();
+    index.load({first, r});
+    CHECK(index.markers().size() == 1);
+    SurveyRecord key = good;
+    key.id = "2"; key.byKey = true; key.link = MarkerLink::Near; key.photos = {"2-0.jpg"};
+    index.add(key);
+    CHECK(index.best(card) && index.best(card)->id == "1");
+    using Names = std::vector<std::string>;
+    CHECK((index.photos(card.progressKey, "") == Names{"2-0.jpg", "1-0.jpg", "1-1.jpg"}));
+    CHECK((index.photos(card.progressKey, "1-1.jpg") == Names{"1-1.jpg", "2-0.jpg", "1-0.jpg"}));
+    CHECK((index.photos(card.progressKey, "unknown.jpg") == Names{"2-0.jpg", "1-0.jpg", "1-1.jpg"}));
+    CHECK(index.withPhoto(card.progressKey, "1-1.jpg")->id == "1" && !index.withPhoto(card.progressKey, "z.jpg"));
+    r.cancelled = true;
+    index.add(r);
+    CHECK(index.best(card)->id == "2");
+    std::printf("[PASS] From surveys to corrections\n");
+    return 0;
+}
+
+int testPhotoView() {
+    const auto dir = freshFolder("photos");
+    Picture big;
+    big.w = 1280; big.h = 720;
+    big.bgra.assign(static_cast<size_t>(big.w) * big.h * 4, 120);
+    CHECK(std::abs(brightness(big) - 120.0) < 1.0);
+    const auto write = [&](const char* name, const std::vector<uint8_t>& data) {
+        std::ofstream(dir / name, std::ios::binary).write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    };
+    write("big.jpg", encodeJpeg(big));
+    Picture small4 = big;
+    small4.w = 64; small4.h = 36;
+    small4.bgra.assign(64 * 36 * 4, 200);
+    write("tiny.jpg", encodeJpeg(small4));
+    write("empty.jpg", {});
+    write("cut.jpg", {0xFF, 0xD8, 0xFF, 0xE0, 0, 16});
+    const auto settle = [](PhotoView& v) { for (int i = 0; i < 300 && v.waiting(); ++i) Sleep(10); };
+    PhotoView view;
+    CHECK(!view.waiting() && !view.current());
+    view.want(dir / "big.jpg");
+    view.want(dir / "tiny.jpg");  // at once: only this one comes
+    settle(view);
+    CHECK(view.current() && view.current()->w == 64 && !view.failed());
+    view.want(dir / "big.jpg");
+    CHECK(!view.current() || view.current()->w != 64);
+    settle(view);
+    CHECK(view.current() && view.current()->w == PhotoView::kMaxWidth && view.current()->h == 438);
+    for (const char* bad : {"empty.jpg", "cut.jpg", "absent.jpg"}) {
+        view.want(dir / bad);
+        settle(view);
+        CHECK(view.failed() && !view.current());
+    }
+    view.want({});
+    CHECK(!view.waiting() && !view.failed());
+    { PhotoView gone; gone.want(dir / "big.jpg"); }  // while it reads
+    std::printf("[PASS] Pictures of the cards\n");
+    return 0;
+}
+
+int testKnownHeight() {
+    float z = 0.0f;
+    CHECK(teleportKnownZ(true, 100.7f, 101.7f, z) && std::fabs(z - 101.9f) < 0.01f);  // the roof, not the street
+    CHECK(!teleportKnownZ(true, 4.0f, 101.7f, z));   // the street
+    CHECK(!teleportKnownZ(true, 103.0f, 101.7f, z)); // a floor above
+    CHECK(!teleportKnownZ(false, 0.0f, 101.7f, z));  // nothing loaded, or water
+    std::printf("[PASS] Teleport to a known height\n");
+    return 0;
+}
+
+// Moved markers are found where they are shown, whatever looks for them
+int testMovedMarkers(const std::filesystem::path& assets) {
+    MapDataStore data;
+    CHECK(data.loadAll(assets));
+    data.progressPath = freshFolder("moved") / "progress.json";
+    const std::string key = "mg:1097923";
+    const MarkerRef ref = data.refOf(key);
+    CHECK(ref.valid() && !data.refOf("mg:0").valid());
+    const Marker before = *data.getMarker(ref);
+    const auto seenAt = [&](double x, double y) {
+        std::vector<int> hits;
+        data.mapgenie.queryWorldRect(x - 2.0, y - 2.0, x + 2.0, y + 2.0, hits);
+        return std::find(hits.begin(), hits.end(), ref.index) != hits.end();
+    };
+    CHECK(seenAt(before.wx, before.wy));
+    for (const double away : {900.0, 90000.0}) {  // another cell; outside the grid
+        MarkerEdits edits;
+        MarkerEdit& e = edits.edit(key);
+        e.hasPlace = true;
+        e.x = before.wx + away; e.y = before.wy; e.z = 5.0;
+        e.note = "Sous la chaise";
+        edits.edit("mg:0").original = true;  // not in the data: left alone
+        data.applyEdits(edits);
+        const Marker* m = data.getMarker(ref);
+        CHECK(m->moved && m->oz == 5.0f && m->ox == before.wx && m->district == before.district);
+        CHECK(seenAt(e.x, e.y) && !seenAt(before.wx, before.wy));
+        CHECK(data.nearestMarker(MapSource::MapGenie, e.x, e.y, 5.0) == ref);
+        CHECK(data.nearestUncollectedKey({key}, e.x, e.y, 5.0) == key && data.nearestUncollectedKey({key}, before.wx, before.wy, 5.0).empty());
+        double wx = 0.0, wy = 0.0;
+        data.shownPos(*m, wx, wy);
+        CHECK(wx == e.x && wy == e.y && m->displayDescription() == L"Sous la chaise");
+        std::vector<MarkerRef> hits;
+        data.search(MapSource::MapGenie, "sous la CHAISE", 0.0, 0.0, false, hits, 20, L"fr");
+        CHECK(std::find(hits.begin(), hits.end(), ref) != hits.end());
+        e.original = true;
+        CHECK(data.applyEdit(key, &e));
+        CHECK(!data.getMarker(ref)->moved && data.getMarker(ref)->wx == before.wx && seenAt(before.wx, before.wy));
+    }
+    CHECK(data.applyEdit(key, nullptr) && data.getMarker(ref)->displayDescription() == before.displayDescription());
+    std::printf("[PASS] Moved markers\n");
+    return 0;
+}
+
 // The whole way but the game and its window: pickup, marker, file
 int testSurveyDesk(const std::filesystem::path& assets) {
     OverlayAppState st;
@@ -431,7 +695,7 @@ int testSurveyDesk(const std::filesystem::path& assets) {
     st.cfg.source = MapSource::MapGenie;
     SharedBridge bridge;
     SurveyDesk desk;
-    desk.init(items);
+    desk.init(st, items);
     PlayerTelemetry tel;
     tel.valid = true;
 
@@ -489,6 +753,39 @@ int testSurveyDesk(const std::filesystem::path& assets) {
     CHECK(all[2].hash == 0x1234 && all[2].marker == "mg:1" && all[2].link == MarkerLink::Near);
     CHECK(all[3].hash == 0 && all[3].marker.empty());
 
+    // The card taken a metre from its marker: nothing to correct. From eight: moved, kept, and never again once undone
+    CHECK(!st.data.getMarker(st.data.refOf(card->progressKey))->moved);
+    const GameItem* trading = nullptr;
+    for (const auto& item : items.items()) {
+        const Marker* m = st.data.getMarker(st.data.refOf(item.progressKey));
+        if (item.kind == 'c' && m && preciseCategory(*m) && item.progressKey != card->progressKey) { trading = &item; break; }
+    }
+    CHECK(trading);
+    const Marker there = *st.data.getMarker(st.data.refOf(trading->progressKey));
+    SurveyRecord far8 = sample();
+    far8.id = "20261225-230000-9"; far8.marker = trading->progressKey; far8.link = MarkerLink::Exact; far8.speedMs = 0.0f;
+    far8.x = there.wx + 8.0; far8.y = there.wy; far8.z = 7.0;
+    CHECK(SurveyStore(st.baseDir / "releves").append(far8));
+    const auto again = [&](OverlayAppState& s2) {
+        s2.baseDir = st.baseDir;
+        CHECK(s2.data.loadAll(assets));
+        SurveyDesk d;
+        d.init(s2, items);
+        return 0;
+    };
+    {
+        auto s2 = std::make_unique<OverlayAppState>();
+        CHECK(again(*s2) == 0);
+        const Marker* m = s2->data.getMarker(s2->data.refOf(trading->progressKey));
+        CHECK(m->moved && m->wx == far8.x && m->oz == 7.0f);
+        MarkerEdit& e = s2->edits.edit(trading->progressKey);
+        e.hasPlace = false;
+        e.original = true;
+        CHECK(s2->edits.save());
+        s2 = std::make_unique<OverlayAppState>();
+        CHECK(again(*s2) == 0 && !s2->data.getMarker(s2->data.refOf(trading->progressKey))->moved);
+    }
+
     // The photo key's marker: found or not, within reach, of the source shown
     const MarkerRef near1 = st.data.nearestMarker(MapSource::MapGenie, marker->wx, marker->wy, 30.0);
     CHECK(near1.valid() && near1.source == MapSource::MapGenie);
@@ -504,6 +801,7 @@ int main(int argc, char** argv) {
     const std::filesystem::path assets = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path(LEONIDA_ASSETS_DIR);
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     if (testPickupWatch() || testSurveyStore() || testSurveyRules() || testSurveyRecorder() || testSurveyPending() || testSurveySettings() ||
+        testMarkerEdits() || testTextBox() || testCorrections() || testPhotoView() || testKnownHeight() || testMovedMarkers(assets) ||
         testSurveyDesk(assets)) return 1;
     std::printf("All survey tests passed\n");
     return 0;

@@ -18,6 +18,7 @@ namespace lmap {
 namespace {
 constexpr uint64_t kEveryMs = 1000, kIdleMs = 10000, kReopenMs = 5000, kRetryMs = 5000, kQuietMs = 2000, kOldMs = 6000,
                    kBeforeMs = 1000, kKeptMs = 60000;
+constexpr double kDark = 6.0;  // out of 255; a street at night is about 15
 constexpr size_t kPictures = 5;  // four before, one of now
 constexpr size_t kMostWaiting = 200;
 }  // namespace
@@ -35,6 +36,7 @@ struct SurveyRecorder::Work {
     bool watching = false, forgetting = false, stopping = false, done = false;
     std::vector<Keep> keeps;
     std::vector<std::pair<uint32_t, SurveyRecord>> writes;
+    std::vector<std::pair<SurveyRecord, std::string>> removals;
     std::vector<Result> results;
     // The thread's own
     SurveyStore store;
@@ -49,11 +51,13 @@ struct SurveyRecorder::Work {
     void step(uint64_t nowMs, bool closing) {
         std::vector<Keep> newKeeps;
         std::vector<std::pair<uint32_t, SurveyRecord>> newWrites;
+        std::vector<std::pair<SurveyRecord, std::string>> newRemovals;
         bool on = false;
         {
             std::lock_guard<std::mutex> lk(mtx);
             newKeeps.swap(keeps);
             newWrites.swap(writes);
+            newRemovals.swap(removals);
             on = watching;
             if (std::exchange(forgetting, false)) {
                 last.clear();
@@ -94,6 +98,9 @@ struct SurveyRecorder::Work {
             for (const auto& shot : last) {
                 if (shot->atMs + kOldMs >= k.atMs) to.shots.push_back(shot);
             }
+            // The black screen of a card opening is no picture of the place, unless there is nothing else
+            const auto dark = [](const Shot& s) { return brightness(*s) < kDark; };
+            if (!std::all_of(to.shots.begin(), to.shots.end(), dark)) std::erase_if(to.shots, dark);
             // The main one: about a second before, the object is still there
             const auto off = [&](const Shot& s) {
                 return std::llabs(static_cast<long long>(s->atMs) + static_cast<long long>(kBeforeMs) - static_cast<long long>(k.atMs));
@@ -124,11 +131,16 @@ struct SurveyRecorder::Work {
             }
             result.photos = static_cast<int>(record.photos.size());
             result.written = unwritten.empty() && store.append(record);
+            result.record = record;
             if (!result.written && unwritten.size() < kMostWaiting) {
                 if (unwritten.empty()) retryMs = nowMs + kRetryMs;
                 unwritten.push_back(std::move(record));
             }
-            told.push_back(result);
+            told.push_back(std::move(result));
+        }
+        for (auto& [record, photo] : newRemovals) {
+            std::erase(record.photos, photo);
+            if (store.append(record)) store.removePhoto(photo);
         }
         if (!unwritten.empty() && (closing || nowMs >= retryMs)) {  // in their order
             retryMs = nowMs + kRetryMs;
@@ -151,7 +163,7 @@ struct SurveyRecorder::Work {
         for (bool closing = false; !closing;) {
             {
                 std::unique_lock<std::mutex> lk(mtx);
-                wake.wait_for(lk, std::chrono::milliseconds(100), [this] { return stopping || !keeps.empty() || !writes.empty(); });
+                wake.wait_for(lk, std::chrono::milliseconds(100), [this] { return stopping || !keeps.empty() || !writes.empty() || !removals.empty(); });
                 closing = stopping;
             }
             try {
@@ -197,6 +209,12 @@ void SurveyRecorder::keep(uint32_t serial, uint64_t atMs, bool nowOnly) {
 void SurveyRecorder::write(uint32_t serial, SurveyRecord record) {
     std::lock_guard<std::mutex> lk(m_work->mtx);
     m_work->writes.emplace_back(serial, std::move(record));
+    m_work->wake.notify_all();
+}
+
+void SurveyRecorder::removePhoto(SurveyRecord record, const std::string& photo) {
+    std::lock_guard<std::mutex> lk(m_work->mtx);
+    m_work->removals.emplace_back(std::move(record), photo);
     m_work->wake.notify_all();
 }
 

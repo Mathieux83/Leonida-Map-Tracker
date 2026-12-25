@@ -12,7 +12,38 @@ constexpr uint64_t kLookMs = 250;
 constexpr double kJumpM = 60.0;  // in a quarter of a second: a teleport
 }  // namespace
 
-void SurveyDesk::init(const GameItemMap& items) {
+bool SurveyDesk::placeBySurvey(OverlayAppState& st, const std::string& key) {
+    const Marker* m = st.data.getMarker(st.data.refOf(key));
+    if (!m) return false;
+    if (const MarkerEdit* e = st.edits.find(key); e && (e->hasPlace || e->original)) return false;
+    const SurveyRecord* r = st.surveys.best(*m);
+    if (!r || correctionFor(*r, *m) != Correction::Automatic) return false;
+    MarkerEdit& e = st.edits.edit(key);
+    e.hasPlace = true;
+    e.byHand = false;
+    e.x = r->x;
+    e.y = r->y;
+    e.z = r->z;
+    e.survey = r->id;
+    vh::log("Survey: %s moved %.1f m", key.c_str(), std::hypot(r->x - m->ox, r->y - m->oy));
+    return true;
+}
+
+void SurveyDesk::openRecorder(OverlayAppState& st) {
+    if (m_recorder) return;
+    m_recorder = std::make_unique<SurveyRecorder>(SurveyStore(st.baseDir / "releves"),
+                                                  [window = m_game] { return makeGameCapture(window->load()); });
+}
+
+void SurveyDesk::init(OverlayAppState& st, const GameItemMap& items) {
+    const auto folder = st.baseDir / "releves";
+    st.edits.load(folder / "fiches.json");
+    st.surveys.load(SurveyStore(folder).readAll());
+    int placed = 0;
+    for (const auto& key : st.surveys.markers()) placed += placeBySurvey(st, key) ? 1 : 0;
+    if (placed > 0) st.edits.save();
+    st.data.applyEdits(st.edits);
+    if (!st.edits.all().empty()) vh::log("Cards: %zu changed by the player or a survey", st.edits.all().size());
     std::unordered_set<std::string> keys;
     for (const auto& item : items.items()) {
         if (item.kind == 'c') {
@@ -39,13 +70,26 @@ void SurveyDesk::tick(OverlayAppState& st, SharedBridge& bridge, const PlayerTel
     bridge.surveysOn.store(on && st.cfg.gameSync, std::memory_order_relaxed);
     const bool keyAsked = std::exchange(st.photoAsked, false);
     if (on && !m_recorder) {
-        m_recorder = std::make_unique<SurveyRecorder>(SurveyStore(st.baseDir / "releves"),
-                                                      [window = m_game] { return makeGameCapture(window->load()); });
+        openRecorder(st);
         vh::log("Survey: on, %zu markers the game can report", m_keys.size());
+    }
+    const uint64_t nowMs = GetTickCount64();
+    if (nowMs >= m_retryMs) {
+        m_retryMs = nowMs + 5000;
+        st.edits.retry();
+    }
+    if (!st.photoToDelete.empty()) {  // from the card, surveys on or not
+        const std::string photo = std::exchange(st.photoToDelete, {});
+        if (const SurveyRecord* r = st.surveys.withPhoto(st.card.key, photo)) {
+            SurveyRecord without = *r;
+            openRecorder(st);
+            m_recorder->removePhoto(without, photo);
+            std::erase(without.photos, photo);
+            st.surveys.add(without);
+        }
     }
     if (!m_recorder) return;
     m_game->store(game);
-    const uint64_t nowMs = GetTickCount64();
 
     std::vector<Pickup> seen;
     std::vector<std::pair<uint32_t, uint32_t>> resolved;
@@ -112,6 +156,15 @@ void SurveyDesk::photoKey(OverlayAppState& st, const PlayerTelemetry& tel, uint6
 
 void SurveyDesk::tellResults(OverlayAppState& st) {
     for (const auto& r : m_recorder->takeResults()) {
+        st.surveys.add(r.record);
+        if (placeBySurvey(st, r.record.marker)) {
+            st.data.applyEdit(r.record.marker, st.edits.find(r.record.marker));
+            st.edits.save();
+            const Marker* m = st.data.getMarker(st.data.refOf(r.record.marker));
+            wchar_t toast[160];
+            std::swprintf(toast, 160, st.texts.text("survey.moved"), std::hypot(m->wx - m->ox, m->wy - m->oy));
+            st.showToast(toast, 4.0);
+        }
         if (!r.written) {
             if (!std::exchange(m_failTold, true)) {
                 vh::log("Survey: releves.jsonl cannot be written now, tried again every five seconds");

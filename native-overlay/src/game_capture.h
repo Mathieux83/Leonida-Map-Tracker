@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <vector>
 
@@ -25,5 +26,9 @@ std::unique_ptr<PictureSource> makeGameCapture(HWND game);
 
 // Empty: failed. The thread needs COM.
 std::vector<uint8_t> encodeJpeg(const Picture& p, float quality = 0.85f);
+// A picture file, no wider than maxWidth. False: not there, damaged, or not possible here
+bool decodePhoto(const std::filesystem::path& file, int maxWidth, Picture& out);
+// Mean of the picture's light, 0 to 255: the game shows a black screen as a card opens
+double brightness(const Picture& p);
 
 }  // namespace lmap
