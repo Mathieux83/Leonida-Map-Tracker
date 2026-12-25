@@ -1,6 +1,7 @@
 #include "survey_index.h"
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace lmap {
 namespace {
