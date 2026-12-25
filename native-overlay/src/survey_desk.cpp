@@ -30,7 +30,7 @@ void SurveyDesk::init(const GameItemMap& items) {
 std::string SurveyDesk::newId() { return ProgressStore::now() + "-" + std::to_string(++m_count); }
 
 void SurveyDesk::matched(uint32_t hash, const std::string& marker, bool learnt) {
-    if (m_recorder) m_pending.matched(hash, marker, learnt ? MarkerLink::Learnt : MarkerLink::Near, GetTickCount64());
+    if (m_recorder) m_pending.matched(hash, marker, marker.empty() ? MarkerLink::None : learnt ? MarkerLink::Learnt : MarkerLink::Near, GetTickCount64());
 }
 
 void SurveyDesk::tick(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, const GameItemMap& items,
@@ -49,7 +49,9 @@ void SurveyDesk::tick(OverlayAppState& st, SharedBridge& bridge, const PlayerTel
 
     std::vector<Pickup> seen;
     std::vector<std::pair<uint32_t, uint32_t>> resolved;
-    if (bridge.takePickups(seen, resolved)) m_pending.clear();
+    if (const int cancelled = bridge.takePickups(seen, resolved)) {
+        for (auto& [serial, record] : m_pending.cancel(cancelled == 2, nowMs)) m_recorder->write(serial, std::move(record));
+    }
     for (const auto& p : seen) {
         m_recorder->keep(p.serial, p.atMs);
         m_pending.seen(p, newId());

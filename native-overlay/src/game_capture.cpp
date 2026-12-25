@@ -43,7 +43,6 @@ public:
 
     bool open(HWND window) {
         m_window = window;
-        if (!wgc::GraphicsCaptureSession::IsSupported()) return false;
         if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
                                      D3D11_SDK_VERSION, &m_device, nullptr, &m_ctx))) return false;
         ComPtr<IDXGIDevice> dxgi;
@@ -61,8 +60,6 @@ public:
         using Api = winrt::Windows::Foundation::Metadata::ApiInformation;
         const wchar_t* type = L"Windows.Graphics.Capture.GraphicsCaptureSession";
         if (Api::IsPropertyPresent(type, L"IsCursorCaptureEnabled")) m_session.IsCursorCaptureEnabled(false);
-        // Without that (Windows 10) a yellow frame would stay around the game: no pictures rather
-        if (!Api::IsPropertyPresent(type, L"IsBorderRequired")) return false;
         m_session.IsBorderRequired(false);
         m_session.StartCapture();
         return true;
@@ -176,11 +173,18 @@ private:
 
 std::unique_ptr<PictureSource> makeGameCapture(HWND game) {
     static int told = 0;
-    if (!game || !IsWindow(game) || IsIconic(game)) return nullptr;
+    static bool never = false;  // one thread only
+    if (never || !game || !IsWindow(game) || IsIconic(game)) return nullptr;
     try {
+        // Without that property (Windows 10) a yellow frame would stay around the game: no pictures rather
+        never = !winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsBorderRequired") ||
+                !wgc::GraphicsCaptureSession::IsSupported();
+        if (never) {
+            vh::log("Survey: this Windows cannot photograph the game's window alone, positions only");
+            return nullptr;
+        }
         auto capture = std::make_unique<GameCapture>();
         if (capture->open(game)) return capture;
-        if (told++ == 0) vh::log("Survey: this Windows cannot photograph the game's window alone, positions only");
     } catch (const winrt::hresult_error& e) {
         if (told++ < 3) vh::log("Survey: the game's window cannot be photographed (0x%08X)", static_cast<unsigned>(e.code()));
     }

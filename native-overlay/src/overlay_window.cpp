@@ -751,9 +751,11 @@ void OverlayWindow::threadMain() {
                         if (!known.empty()) {
                             vh::log("Game sync: %08X (%s) found, %zu marker(s) from its learnt id or a complete pool (%s)",
                                     at.hash, item->progressKey.c_str(), known.size(), known.front().c_str());
-                            positionMarked += m_state.data.markCollectedKeys(known);
+                            // The survey's marker: the learnt one, else (whole pool found) the last one left around here
                             const std::string* learnt = learnedItems.find(at.hash);
-                            if (learnt) m_surveys.matched(at.hash, *learnt, true);
+                            const std::string own = learnt ? *learnt : m_state.data.nearestUncollectedKey(*pool, at.wx, at.wy, 60.0);
+                            m_surveys.matched(at.hash, own, learnt != nullptr);
+                            positionMarked += m_state.data.markCollectedKeys(known);
                             continue;
                         }
                     }

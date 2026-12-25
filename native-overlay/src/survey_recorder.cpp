@@ -25,7 +25,7 @@ constexpr size_t kMostWaiting = 200;
 struct SurveyRecorder::Work {
     using Shot = std::shared_ptr<const Picture>;
     struct Keep { uint32_t serial; uint64_t atMs; bool nowOnly; };
-    struct Kept { std::vector<Shot> shots; uint64_t sinceMs = 0; };
+    struct Kept { std::vector<Shot> shots; std::vector<std::string> names; uint64_t sinceMs = 0; };  // names: those written
 
     Work(SurveyStore s, Open o) : store(std::move(s)), open(std::move(o)) {}
 
@@ -118,7 +118,9 @@ struct SurveyRecorder::Work {
                     }
                     if (std::string name = store.writePhoto(record.id, n++, jpeg); !name.empty()) record.photos.push_back(std::move(name));
                 }
-                kept.erase(it);
+                it->second.shots.clear();
+                it->second.names.insert(it->second.names.end(), record.photos.begin(), record.photos.end());
+                record.photos = it->second.names;  // a survey written again: the same ones
             }
             result.photos = static_cast<int>(record.photos.size());
             result.written = unwritten.empty() && store.append(record);

@@ -21,11 +21,13 @@ struct SurveyRecord {
     bool onFoot = true;
     uint32_t gameBuild = 0;
     std::vector<std::string> photos;   // file names, the main one first
+    bool cancelled = false;    // not a pickup after all: takes back the lines of that id
 
     bool operator==(const SurveyRecord&) const = default;
 };
 
-// Folder "releves" beside progress.json: releves.jsonl, one line per survey, only ever added to, and photos/.
+// Folder "releves" beside progress.json: releves.jsonl, only ever added to, and photos/.
+// A survey is written as soon as possible, then again once complete: the last line of an id is the right one.
 // Nothing leaves the computer. Not for two threads at once.
 class SurveyStore {
 public:
@@ -35,7 +37,7 @@ public:
     static std::string toJson(const SurveyRecord& r);
     static bool parse(const std::string& line, SurveyRecord& out);
     bool append(const SurveyRecord& r);
-    std::vector<SurveyRecord> readAll() const;  // the lines that can be read
+    std::vector<SurveyRecord> readAll() const;  // the last line of each id, those taken back left out
 
     bool photoRoom(uint64_t bytes);
     // The file's name; empty: not written

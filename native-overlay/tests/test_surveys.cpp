@@ -59,9 +59,9 @@ int testPickupWatch() {
     CHECK(open.take(7, p) && p.serial == 1);
     CHECK(open.take(7, p) && p.serial == 2);
     CHECK(!open.take(7, p) && !open.wants(7));
-    open.expire(2799);
+    open.expire(6299);
     CHECK(open.wants(9));
-    open.expire(2801);  // 1.5 s without an id
+    open.expire(6301);  // 5 s without an id
     CHECK(!open.wants(9));
     std::printf("[PASS] Pickups seen from the counters\n");
     return 0;
@@ -103,16 +103,19 @@ int testSurveyStore() {
     // Cut in the middle of a line (power cut): the others stay, the next one starts a line of its own
     { std::ofstream f(dir / "releves.jsonl", std::ios::app | std::ios::binary); f << line.substr(0, 40); }
     CHECK(store.readAll().size() == 2);
-    CHECK(store.append(a));
+    SurveyRecord c = a;
+    c.id = "20261225-204700-5";
+    CHECK(store.append(c));
     CHECK(store.readAll().size() == 3);
 
     // Held by another program: said, not waited for; then written
     HANDLE held = CreateFileW((dir / "releves.jsonl").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     CHECK(held != INVALID_HANDLE_VALUE);
     const ULONGLONG before = GetTickCount64();
-    CHECK(!store.append(b) && GetTickCount64() - before < 1000);
+    c.id = "20261225-204800-6";
+    CHECK(!store.append(c) && GetTickCount64() - before < 1000);
     CloseHandle(held);
-    CHECK(store.append(b) && store.readAll().size() == 4);
+    CHECK(store.append(c) && store.readAll().size() == 4);
 
     // Pictures up to the limit, those of earlier sessions counted; positions go on
     SurveyStore tight(dir, 1000);
@@ -121,6 +124,18 @@ int testSurveyStore() {
     CHECK(tight.writePhoto("a", 1, std::vector<uint8_t>(500, 1)).empty());
     SurveyStore again(dir, 1000);
     CHECK(!again.photoRoom(401) && again.append(a));
+
+    // The last line of a survey is the right one; one taken back is no more
+    SurveyStore versions(freshFolder("versions"));
+    SurveyRecord v = sample();
+    v.marker.clear();
+    CHECK(versions.append(v) && versions.append(b));
+    v.marker = "mg:7";
+    CHECK(versions.append(v));
+    all = versions.readAll();
+    CHECK(all.size() == 2 && all[0] == v && all[1] == b);
+    b.cancelled = true;
+    CHECK(versions.append(b) && versions.readAll().size() == 1);
     std::printf("[PASS] Survey file\n");
     return 0;
 }
@@ -281,6 +296,17 @@ int testSurveyRecorder() {
     CHECK(rec.takeResults().empty());
     CHECK(SurveyStore(dir).readAll().back().id == "i");
 
+    // Written a second time, complete: the same pictures, not taken nor written again
+    rec.keep(20, 90000);
+    r.id = "w"; r.marker.clear(); rec.write(20, r);
+    rec.step(90000);
+    const auto once = SurveyStore(dir).readAll().back();
+    const int grabsThen = world.grabs;
+    r.marker = "mg:20"; rec.write(20, r);
+    rec.step(90100);
+    const auto twice = SurveyStore(dir).readAll().back();
+    CHECK(!once.photos.empty() && twice.id == "w" && twice.marker == "mg:20" && twice.photos == once.photos && world.grabs == grabsThen);
+
     // Stopped with one waiting, with its own thread
     const auto dir2 = freshFolder("recorder2");
     {
@@ -298,50 +324,81 @@ int testSurveyRecorder() {
 }
 
 int testSurveyPending() {
+    using Items = std::vector<std::pair<uint32_t, SurveyRecord>>;
     SurveyPending pending;
     Pickup p{1, 77, 0, {}, 1000};
     p.at.wx = 5.0;
     p.at.wz = 9.0;
     pending.seen(p, "one");
-    CHECK(pending.ready(1100).empty());
     pending.resolved(1, 0xAB);
-    CHECK(pending.ready(1200).empty());
     pending.matched(0xAB, "mg:1", MarkerLink::Exact, 1300);
-    auto ready = pending.ready(1300);
+    CHECK(pending.ready(3999).empty());  // held three seconds: a save loading would take it back
+    Items ready = pending.ready(4000);
     CHECK(ready.size() == 1 && ready[0].first == 1 && ready[0].second.x == 5.0 && ready[0].second.z == 9.0);
     CHECK(ready[0].second.id == "one" && ready[0].second.marker == "mg:1" && ready[0].second.link == MarkerLink::Exact &&
           ready[0].second.hash == 0xAB && ready[0].second.category == 77);
+    CHECK(pending.ready(90000).empty());
+
+    // Still without its marker: written all the same (the game may be quit), and again once it is complete
+    pending.seen({2, 77, 0, {}, 100000}, "two");
+    ready = pending.ready(103000);
+    CHECK(ready.size() == 1 && ready[0].second.marker.empty());
+    CHECK(pending.ready(104000).empty());
+    pending.matched(77, "mg:2", MarkerLink::Near, 113000);  // a find only counted: confirmed 13 s later
+    ready = pending.ready(113000);
+    CHECK(ready.size() == 1 && ready[0].second.id == "two" && ready[0].second.marker == "mg:2" && ready[0].second.hash == 0);
+
+    // A late match of a category is never kept for the next object of that category
+    pending.matched(77, "mg:late", MarkerLink::Near, 120000);
+    pending.seen({3, 77, 0, {}, 121000}, "three");
+    pending.resolved(3, 0xCD);
+    ready = pending.ready(124000);
+    CHECK(ready.size() == 1 && ready[0].second.marker.empty() && ready[0].second.hash == 0xCD);
+    pending.matched(0xCD, "mg:3", MarkerLink::Near, 125000);
+    ready = pending.ready(125000);
+    CHECK(ready.size() == 1 && ready[0].second.marker == "mg:3");
 
     // The marker known before the id
-    pending.seen({2, 77, 0, {}, 2000}, "two");
-    pending.matched(0xCD, "mg:2", MarkerLink::Near, 2100);
-    CHECK(pending.ready(2100).empty());
-    pending.resolved(2, 0xCD);
-    ready = pending.ready(2200);
-    CHECK(ready.size() == 1 && ready[0].second.marker == "mg:2");
+    pending.seen({4, 77, 0, {}, 130000}, "four");
+    pending.matched(0xEE, "mg:4", MarkerLink::Near, 130100);
+    pending.resolved(4, 0xEE);
+    ready = pending.ready(133000);
+    CHECK(ready.size() == 1 && ready[0].second.marker == "mg:4");
 
-    // Never identified, but its category's find was matched by position
-    pending.seen({3, 77, 0, {}, 3000}, "three");
-    pending.seen({4, 77, 0, {}, 3000}, "four");
-    pending.matched(77, "mg:3", MarkerLink::Near, 6000);
-    ready = pending.ready(6000);
-    CHECK(ready.size() == 1 && ready[0].first == 3 && ready[0].second.marker == "mg:3" && ready[0].second.hash == 0);
-    CHECK(pending.ready(12999).empty());
-    ready = pending.ready(13000);
-    CHECK(ready.size() == 1 && ready[0].first == 4 && ready[0].second.marker.empty() && ready[0].second.link == MarkerLink::None);
+    // Never matched: nothing new to write at the end; an id come late is
+    pending.seen({5, 77, 0, {}, 200000}, "five");
+    pending.seen({6, 78, 0, {}, 200000}, "six");
+    CHECK(pending.ready(203000).size() == 2);
+    pending.resolved(6, 0xFF);
+    ready = pending.ready(225000);
+    CHECK(ready.size() == 1 && ready[0].second.id == "six" && ready[0].second.hash == 0xFF);
+    CHECK(pending.ready(900000).empty());
 
     // A set's item: known, no marker of its own
-    pending.seen({5, 78, 0, {}, 20000}, "five");
-    pending.resolved(5, 0xEF);
-    pending.matched(0xEF, "", MarkerLink::None, 20000);
-    CHECK(pending.ready(20000).size() == 1);
+    pending.seen({7, 78, 0, {}, 1000000}, "seven");
+    pending.resolved(7, 0xEF);
+    pending.matched(0xEF, "", MarkerLink::None, 1000000);
+    CHECK(pending.ready(1003000).size() == 1 && pending.ready(1100000).empty());
 
-    // The game quit just after; another save seen after the fact
-    pending.seen({6, 78, 0, {}, 21000}, "six");
-    CHECK(pending.ready(21000, true).size() == 1);
-    pending.seen({7, 78, 0, {}, 21000}, "seven");
-    pending.clear();
-    CHECK(pending.ready(21000, true).empty());
+    // Unloaded just after
+    pending.seen({8, 78, 0, {}, 2000000}, "eight");
+    CHECK(pending.ready(2000100, true).size() == 1);
+
+    // A save loading: only what was just seen goes, unwritten. Another save seen after the fact: all of them, and
+    // what was written of them is taken back
+    pending.seen({9, 78, 0, {}, 3000000}, "nine");
+    CHECK(pending.ready(3003000).size() == 1);
+    pending.seen({10, 78, 0, {}, 3004000}, "ten");
+    CHECK(pending.cancel(false, 3005000).empty());
+    pending.matched(78, "mg:9", MarkerLink::Near, 3006000);
+    ready = pending.ready(3010000);
+    CHECK(ready.size() == 1 && ready[0].second.id == "nine");
+    pending.seen({11, 78, 0, {}, 4000000}, "eleven");
+    CHECK(pending.ready(4003000).size() == 1);
+    pending.seen({12, 78, 0, {}, 4004000}, "twelve");
+    ready = pending.cancel(true, 4005000);
+    CHECK(ready.size() == 1 && ready[0].second.id == "eleven" && ready[0].second.cancelled);
+    CHECK(pending.ready(9000000, true).empty());
     std::printf("[PASS] Pickups waiting for their marker\n");
     return 0;
 }
@@ -405,15 +462,18 @@ int testSurveyDesk(const std::filesystem::path& assets) {
     desk.tick(st, bridge, tel, items, nullptr);
     CHECK(bridge.surveysOn);
 
+    // Of another save: dropped, the one waiting and the one just come
+    bridge.pushPickup({9, 6, 0, tel, GetTickCount64()});
+    desk.tick(st, bridge, tel, items, nullptr);
+    bridge.pushPickup({2, 6, 0, tel, GetTickCount64()});
+    bridge.cancelPickups(true);
+    desk.tick(st, bridge, tel, items, nullptr);
     bridge.pushPickup({1, 5, 0, tel, GetTickCount64()});
     bridge.resolvePickup(1, card->hash);
     desk.tick(st, bridge, tel, items, nullptr);
     st.photoAsked = true;
     desk.tick(st, bridge, tel, items, nullptr);
-    // One matched by position by the game sync, one of another save, one waiting as the game quits
-    bridge.pushPickup({2, 6, 0, tel, GetTickCount64()});
-    bridge.cancelPickups();
-    desk.tick(st, bridge, tel, items, nullptr);
+    // One matched by position by the game sync, one waiting as the mod is unloaded
     bridge.pushPickup({3, 6, 0, tel, GetTickCount64()});
     bridge.resolvePickup(3, 0x1234);
     desk.tick(st, bridge, tel, items, nullptr);
@@ -423,9 +483,9 @@ int testSurveyDesk(const std::filesystem::path& assets) {
     desk.tick(st, bridge, tel, items, nullptr);
     desk.stop();
     const auto all = SurveyStore(st.baseDir / "releves").readAll();
-    CHECK(all.size() == 4);
-    CHECK(all[0].hash == card->hash && all[0].marker == card->progressKey && all[0].link == MarkerLink::Exact && all[0].z == 12.5 && !all[0].byKey);
-    CHECK(all[1].byKey && all[1].link == MarkerLink::Near && !all[1].marker.empty());
+    CHECK(all.size() == 4);  // the key's at once, the others once the mod stops
+    CHECK(all[1].hash == card->hash && all[1].marker == card->progressKey && all[1].link == MarkerLink::Exact && all[1].z == 12.5 && !all[1].byKey);
+    CHECK(all[0].byKey && all[0].link == MarkerLink::Near && !all[0].marker.empty());
     CHECK(all[2].hash == 0x1234 && all[2].marker == "mg:1" && all[2].link == MarkerLink::Near);
     CHECK(all[3].hash == 0 && all[3].marker.empty());
 

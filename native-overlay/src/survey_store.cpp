@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <unordered_map>
 #include "json_mini.h"
 #include "update_check.h"
 
@@ -31,7 +32,7 @@ std::string SurveyStore::toJson(const SurveyRecord& r) {
         if (i) out += ',';
         out += Json::escape(r.photos[i]);
     }
-    return out + "]}";
+    return out + (r.cancelled ? "],\"annule\":true}" : "]}");
 }
 
 bool SurveyStore::parse(const std::string& line, SurveyRecord& out) {
@@ -59,6 +60,7 @@ bool SurveyStore::parse(const std::string& line, SurveyRecord& out) {
             if (p.isString()) out.photos.push_back(p.str);
         }
     }
+    if (const Json* gone = j.get("annule")) out.cancelled = gone->type == Json::Type::Bool && gone->b;
     return true;
 }
 
@@ -85,11 +87,16 @@ bool SurveyStore::append(const SurveyRecord& r) {
 
 std::vector<SurveyRecord> SurveyStore::readAll() const {
     std::vector<SurveyRecord> out;
+    std::unordered_map<std::string, size_t> places;
     std::ifstream f(m_folder / "releves.jsonl", std::ios::binary);
     for (std::string line; std::getline(f, line);) {
         SurveyRecord r;
-        if (parse(line, r)) out.push_back(std::move(r));
+        if (!parse(line, r)) continue;
+        const auto [it, isNew] = places.try_emplace(r.id, out.size());
+        if (isNew) out.push_back(std::move(r));
+        else out[it->second] = std::move(r);
     }
+    std::erase_if(out, [](const SurveyRecord& r) { return r.cancelled; });
     return out;
 }
 

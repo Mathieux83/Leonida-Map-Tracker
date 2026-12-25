@@ -28,7 +28,7 @@ private:
 // Pickups whose object is not known yet: only their category is
 class OpenPickups {
 public:
-    static constexpr uint64_t kWaitMs = 1500;
+    static constexpr uint64_t kWaitMs = 5000;
     void add(const Pickup& p) { m_open.push_back(p); }
     bool empty() const { return m_open.empty(); }
     void clear() { m_open.clear(); }

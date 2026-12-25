@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -128,7 +129,7 @@ struct SharedBridge {
     std::mutex pickupMtx;
     std::vector<Pickup> pickupsSeen;
     std::vector<std::pair<uint32_t, uint32_t>> pickupsResolved;  // serial, id
-    bool pickupsCancelled = false;
+    int pickupsCancelled = 0;  // 1: those of the last seconds, 2: all those still waiting
     void pushPickup(const Pickup& p) {
         std::lock_guard<std::mutex> lk(pickupMtx);
         pickupsSeen.push_back(p);
@@ -137,19 +138,19 @@ struct SharedBridge {
         std::lock_guard<std::mutex> lk(pickupMtx);
         pickupsResolved.emplace_back(serial, hash);
     }
-    // Another save, noticed after the fact: the last ones may not be pickups at all
-    void cancelPickups() {
+    // A save loads, or (all) another one was noticed after the fact: the last ones may not be pickups at all
+    void cancelPickups(bool all) {
         std::lock_guard<std::mutex> lk(pickupMtx);
         pickupsSeen.clear();
         pickupsResolved.clear();
-        pickupsCancelled = true;
+        pickupsCancelled = std::max(pickupsCancelled, all ? 2 : 1);
     }
-    // True: those taken before are to be dropped
-    bool takePickups(std::vector<Pickup>& seen, std::vector<std::pair<uint32_t, uint32_t>>& resolved) {
+    // 1 or 2: those taken before are to be dropped, see pickupsCancelled
+    int takePickups(std::vector<Pickup>& seen, std::vector<std::pair<uint32_t, uint32_t>>& resolved) {
         std::lock_guard<std::mutex> lk(pickupMtx);
         seen = std::exchange(pickupsSeen, {});
         resolved = std::exchange(pickupsResolved, {});
-        return std::exchange(pickupsCancelled, false);
+        return std::exchange(pickupsCancelled, 0);
     }
 
     // Minimap blips: the overlay thread publishes the nearest uncollected

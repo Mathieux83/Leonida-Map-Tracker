@@ -48,8 +48,16 @@ if (MSVC)
         $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>
     )
 endif()
+# Only the surveys' pictures need them (game_capture.cpp): a system without them still loads the mod
+if (MSVC)
+    target_link_libraries(LeonidaNativeMap PRIVATE delayimp)
+    target_link_options(LeonidaNativeMap PRIVATE /IGNORE:4199
+        /DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll /DELAYLOAD:api-ms-win-core-winrt-error-l1-1-0.dll
+        /DELAYLOAD:api-ms-win-core-winrt-error-l1-1-1.dll /DELAYLOAD:api-ms-win-core-winrt-string-l1-1-0.dll
+        /DELAYLOAD:OLEAUT32.dll)
+endif()
 target_link_libraries(LeonidaNativeMap PRIVATE
-    user32 gdi32 d3d11 dxgi d2d1 dwrite dcomp windowscodecs winmm winhttp shell32 ole32 windowsapp
+    user32 gdi32 d3d11 dxgi d2d1 dwrite dcomp windowscodecs winmm winhttp shell32 ole32 oleaut32 runtimeobject
 )
 
 add_executable(leonida_native_verify
@@ -111,7 +119,7 @@ if (WIN32)
             LEONIDA_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets")
         target_compile_options(leonida_test_surveys PRIVATE /utf-8 /W4 /wd4100 /wd4244 /wd4267 /wd4996 /EHsc)
         target_link_libraries(leonida_test_surveys PRIVATE
-            user32 gdi32 d3d11 dxgi d2d1 dwrite windowscodecs winmm shell32 ole32 windowsapp)
+            user32 gdi32 d3d11 dxgi d2d1 dwrite windowscodecs winmm shell32 ole32 oleaut32 runtimeobject)
         add_test(NAME surveys COMMAND leonida_test_surveys)
     endif()
 endif()

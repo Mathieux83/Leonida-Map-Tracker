@@ -784,7 +784,9 @@ void scriptLoop() {
         auto restartSync = [&](bool whereKnown) {
             settleFinds(scanFinds, whereKnown);
             settleFinds(statFinds, whereKnown);
-            if (!whereKnown) g_bridge.cancelPickups();
+            g_bridge.cancelPickups(!whereKnown);
+            pickupWatch.reset();
+            openPickups.clear();
             if (scanBaselineDone) vh::log("Game sync: a save is loading, the finds are read again");
             scanBaselineDone = statBaselineDone = false;
             scanCursor = statCursor = 0;
@@ -860,8 +862,9 @@ void scriptLoop() {
                 }
             }
             for (uint32_t category : pickupCategories) {
-                const int rose = pickupWatch.update(category, vh::invoke<int>(ID_COLLECTABLE_CATEGORY_GET_NUM_FOUND,
+                int rose = pickupWatch.update(category, vh::invoke<int>(ID_COLLECTABLE_CATEGORY_GET_NUM_FOUND,
                                                                               static_cast<uint64_t>(category), static_cast<uint64_t>(0)));
+                if (tel.screenFadedOut) rose = 0;  // a save may be coming in: nothing is picked up behind a black screen
                 for (int n = 0; n < rose; ++n) {
                     const lmap::Pickup p{++pickupSerial, category, 0, tel, nowMs};
                     g_bridge.pushPickup(p);
@@ -870,7 +873,7 @@ void scriptLoop() {
                 }
             }
             // Which object it was: those of its category first, without waiting for the pass
-            for (int budget = 64; budget > 0 && !openPickups.empty() && pickupCursor < scanHashes.size(); ++pickupCursor) {
+            for (int budget = 32; budget > 0 && !openPickups.empty() && pickupCursor < scanHashes.size(); ++pickupCursor) {
                 if (scanReported[pickupCursor] || !openPickups.wants(scanCategory[pickupCursor])) continue;
                 --budget;
                 if (vh::invoke<int>(ID_COLLECTABLE_GET_NUM_FOUND, scanHashes[pickupCursor]) > 0) reportFound(pickupCursor, tel);
