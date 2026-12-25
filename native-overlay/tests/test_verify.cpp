@@ -3962,6 +3962,20 @@ int main(int argc, char** argv) {
         st.cfg.minimapSize = lmap::MinimapSize::Normal;
         lmap::startSetupMinimap(st);
         CHECK(page() == Step::Minimap && !click(lmap::BTN_SETUP_BACK) && lmap::setupPageCount(st) == 1);
+        // Issue 28: the PengVIn build cannot reach VISE, so its Minimap page and its note do not advise VISE
+        {
+            using std::string;
+            CHECK(string(lmap::setupPage(Step::Minimap, false, true).text) == "setup.minimap.text" &&
+                  string(lmap::setupPage(Step::Minimap, true, true).text) == "setup.minimap.text_vise" &&
+                  string(lmap::setupPage(Step::Minimap, false, false).text) == "setup.minimap.text_no_vise");
+            CHECK(string(lmap::minimapModNote(true)) == "input.minimap_mod_experimental" &&
+                  string(lmap::minimapModNote(false)) == "input.minimap_mod_experimental_no_vise" && lmap::kViseReachable);
+            const std::wstring advised = st.texts.text("setup.minimap.text");
+            const std::wstring plain = st.texts.text("setup.minimap.text_no_vise");
+            const std::wstring note = st.texts.text("input.minimap_mod_experimental_no_vise");
+            CHECK(!plain.empty() && advised.find(plain) == 0 && plain.find(L"VISE") == std::wstring::npos &&
+                  !note.empty() && note.find(L"VISE") == std::wstring::npos);
+        }
         CHECK(click(C0) && lmap::setupPageCount(st) == 2 && click(lmap::BTN_SETUP_NEXT) && page() == Step::MinimapSize);
         CHECK(click(lmap::BTN_SETUP_BACK) && page() == Step::Minimap && lmap::setupPageIndex(st) == 0);
         CHECK(click(lmap::BTN_SETUP_NEXT) && click(C0 + 1) && click(lmap::BTN_SETUP_NEXT));

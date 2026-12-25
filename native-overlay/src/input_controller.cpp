@@ -945,7 +945,7 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
         case SET_MINIMAP_MODE:
             st.cfg.minimapMode = static_cast<MinimapMode>((static_cast<int>(st.cfg.minimapMode) + (dir >= 0 ? 1 : 2)) % 3);
             st.saveConfig();
-            if (st.cfg.minimapMode == MinimapMode::Mod) st.showToast(tr(st, "input.minimap_mod_experimental"), 5.0);
+            if (st.cfg.minimapMode == MinimapMode::Mod) st.showToast(tr(st, minimapModNote()), 5.0);
             break;
         case SET_SHOW_DISTRICTS:
             st.cfg.showDistricts = !st.cfg.showDistricts;
