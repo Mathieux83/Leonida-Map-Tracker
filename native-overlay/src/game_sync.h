@@ -153,16 +153,28 @@ inline CounterReach counterReach(char kind) {
     return kind == 'y' ? CounterReach{10, 60.0, 45.0} : CounterReach{60, 150.0, 30.0};
 }
 
-// Tells the finds from a counter's successive values: a rise of exactly one. The first value, and any
-// other change (another save was loaded), is only remembered.
+// How many finds one reading may bring. Two standout vehicles scanned one after the other can reach the
+// statistic together (seen in game on 25 December 2026: 29 then 31, nothing ticked); a towed ATM or an
+// optional task takes long enough to come one at a time.
+inline uint32_t counterMostAtOnce(char kind) { return countsEachPlaceOnce(kind) ? 3u : 1u; }
+// Seconds of path given with a rise: several at once were found further back than the last one.
+inline int counterTrailSeconds(char kind, uint32_t rise) {
+    const int seconds = counterReach(kind).seconds;
+    return rise > 1 && seconds < 60 ? 60 : seconds;
+}
+
+// Tells the finds from a counter's successive values: a rise of one (or of up to `most`, where several can
+// come at once). The first value, and any other change (another save was loaded), is only remembered.
 class CounterRise {
 public:
-    bool next(uint32_t value) {
-        const bool rose = m_known && value == m_last + 1;
+    // The number of finds this value brings: 0, or the rise when it is between 1 and most.
+    uint32_t rise(uint32_t value, uint32_t most = 1) {
+        const uint32_t rose = (m_known && value > m_last && value - m_last <= most) ? value - m_last : 0;
         m_known = true;
         m_last = value;
         return rose;
     }
+    bool next(uint32_t value) { return rise(value) == 1; }
 
 private:
     bool m_known = false;

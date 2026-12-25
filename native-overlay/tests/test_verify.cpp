@@ -2823,6 +2823,15 @@ int main(int argc, char** argv) {
                 CHECK(lmap::counterDifference(165, 153, count) && rise.next(count));
                 CHECK(lmap::counterDifference(167, 154, count) && rise.next(count));  // met with its own base model
                 CHECK(!lmap::counterDifference(3, 4, count));
+                // Two or three scanned between two readings (25 December 2026: 29 then 31): as many finds. More
+                // than that, or a lower count, is another save. The other counters keep to a rise of one
+                lmap::CounterRise several;
+                CHECK(several.rise(29, 3) == 0 && several.rise(31, 3) == 2 && several.rise(31, 3) == 0 &&
+                      several.rise(34, 3) == 3 && several.rise(38, 3) == 0 && several.rise(37, 3) == 0 && several.rise(38, 3) == 1);
+                CHECK(lmap::counterMostAtOnce('u') == 3 && lmap::counterMostAtOnce('x') == 1 && lmap::counterMostAtOnce('y') == 1);
+                // Seen late, they were scanned further back along the path
+                CHECK(lmap::counterTrailSeconds('u', 1) == 10 && lmap::counterTrailSeconds('u', 2) == 60 &&
+                      lmap::counterTrailSeconds('x', 1) == 60);
                 // Never from the count alone: the vehicles met before the mod have no place
                 std::vector<std::string> placed;
                 lmap::GameSyncResolver standouts;

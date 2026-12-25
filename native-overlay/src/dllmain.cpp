@@ -997,16 +997,29 @@ void scriptLoop() {
                                                   reinterpret_cast<uint64_t>(&lessValue)) != 0 &&
                                   lmap::counterDifference(count, static_cast<uint32_t>(lessValue & 0xFFFFFFFFull), count);
                         if (counted && count != item.counterLogged) {
+                            const uint32_t before = item.counterLogged;
                             item.counterLogged = count;
-                            vh::log("Game sync: %u standout vehicles in the game's compendium (%s)", count,
-                                    statBaselineDone ? "one more" : "at load: those are not placed");
+                            if (!statBaselineDone || before == 0xFFFFFFFFu) {
+                                vh::log("Game sync: %u standout vehicles in the game's compendium (at load: those are not placed)", count);
+                            } else if (count > before && count - before <= lmap::counterMostAtOnce(item.kind)) {
+                                vh::log("Game sync: %u standout vehicles in the game's compendium (%u more: looking for %s around the player)",
+                                        count, count - before, count - before == 1 ? "it" : "them");
+                            } else {
+                                vh::log("Game sync: %u standout vehicles in the game's compendium (it was %u: taken for another save, nothing ticked)",
+                                        count, before);
+                            }
                         }
                     }
-                    if (counted && item.counter.next(count) && tel.valid) {
-                        const size_t keep = std::min<size_t>(recentPath.size(), lmap::counterReach(item.kind).seconds);
-                        std::vector<std::pair<double, double>> lastPoints(recentPath.end() - keep, recentPath.end());
-                        lastPoints.emplace_back(tel.wx, tel.wy);
-                        g_bridge.pushFoundAt(item.hash, tel.wx, tel.wy, std::move(lastPoints));
+                    const uint32_t rose = counted ? item.counter.rise(count, lmap::counterMostAtOnce(item.kind)) : 0;
+                    if (rose > 0 && tel.valid) {
+                        const size_t keep = std::min<size_t>(recentPath.size(), lmap::counterTrailSeconds(item.kind, rose));
+                        const std::vector<std::pair<double, double>> lastPoints = [&] {
+                            std::vector<std::pair<double, double>> points(recentPath.end() - keep, recentPath.end());
+                            points.emplace_back(tel.wx, tel.wy);
+                            return points;
+                        }();
+                        // One find per vehicle: each takes the nearest marker still unticked
+                        for (uint32_t find = 0; find < rose; ++find) g_bridge.pushFoundAt(item.hash, tel.wx, tel.wy, lastPoints);
                     }
                     continue;
                 }

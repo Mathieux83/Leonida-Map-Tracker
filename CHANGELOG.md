@@ -2,6 +2,10 @@
 
 Le numéro apparaît dans `mods\ViceHook.log` à la ligne `Initializing LeonidaNativeMap v…`. Jusqu'à la `1.0.0-fr.14`, il reprenait celui du projet d'origine suivi de `-fr.N` ; depuis, les versions sont numérotées `1.1`, `1.2`, `1.3`…
 
+## Prochaine version
+
+- **Véhicules remarquables : deux ou trois scannés coup sur coup.** Le compteur du jeu peut monter de deux ou trois d'un seul coup ; le mod prenait ce saut pour un changement de sauvegarde et ne cochait rien. Il coche maintenant autant de véhicules remarquables non trouvés qu'il en manque, les plus proches de vous et de votre trajet de la dernière minute. Au-delà de trois d'un coup, il ne coche toujours rien. Le journal dit aussi ce qu'il a compris (`2 more`, ou `taken for another save`).
+
 ## 1.40 — 24 décembre 2026
 
 - **Repères de la mini-carte en double ou qui restaient** (avec VISE). Le jeu pouvait répondre qu'un repère du mod n'existait plus alors qu'il était toujours là : le mod l'oubliait, en posait un second, et l'ancien restait. Le mod reconnaît maintenant ses repères à leur position et réessaie de les retirer plus tard. Par [BJ-Hawk](https://github.com/BJ-Hawk) (#25).
