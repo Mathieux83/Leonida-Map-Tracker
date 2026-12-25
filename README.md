@@ -329,9 +329,24 @@ Les icônes de la mini-carte se changent dans `LeonidaMap\data\minimap_icons.txt
 | Jeu | build `1794606036` (Xbox Series 1.0.2.1) uniquement |
 | Environnement | VODKA avec ViceHook 0.10.0 ou 0.3.3, ou **VISE 0.9.1 (conseillé)** (testés). Devrait aussi fonctionner sur les autres ports qui ont cette version du jeu et ViceHook, mais ce n'est pas testé : [dites-nous si c'est le cas](https://github.com/dimouch-design/Leonida-Map-Tracker/issues). PengVIn (Linux natif) : version expérimentale, non testée en jeu |
 | Contrôles | clavier et souris ; manette pour parcourir la carte et pour le menu en jeu |
-| Autres mods | utilisé avec Kerosene et Dispatch Life sans conflit constaté ; touches communes avec TrueKeys (voir ci-dessus). [Liste des mods testés ensemble, avec leurs liens](docs/MODS-COMPATIBLES.md#français) |
+| Autres mods | utilisé avec Kerosene et Dispatch Life sans conflit constaté ; touches communes avec TrueKeys (voir ci-dessus). Liste ci-dessous |
 
 Sur un autre build, l'affichage sur la carte, la synchronisation et les repères se désactivent. Testé sur une seule machine.
+
+#### Mods testés ensemble
+
+Ils ont tourné avec la carte dans la même partie, sans erreur dans le journal de VISE (25 décembre 2026, carte 1.41). Cliquez sur un nom pour ouvrir la page du mod.
+
+| Mod | Version testée | À quoi il sert |
+|---|---|---|
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.0.2 | Lance le jeu |
+| [VISE](https://github.com/letilav0/VISE) | 0.9.10 | Fait fonctionner les autres mods |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Menu d'options et de triche |
+| [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Maisons, voitures et commerces à acheter depuis le téléphone |
+| [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Première personne à la manette |
+| [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Succès affichés en jeu |
+
+[Réglages à respecter pour éviter les conflits](docs/MODS-COMPATIBLES.md#français)
 
 ### Vie privée et sécurité
 
@@ -519,9 +534,24 @@ Allow a few seconds to a minute after a pickup, and stay close: proximity tickin
 | Game | build `1794606036` (Xbox Series 1.0.2.1) only |
 | Environment | VODKA with ViceHook 0.10.0 or 0.3.3, or **VISE 0.9.1 (recommended)** (tested). Other ports with this build and ViceHook should work, [tell us if they do](https://github.com/dimouch-design/Leonida-Map-Tracker/issues). PengVIn (native Linux): experimental build, not tested in the game |
 | Controls | keyboard and mouse; controller to browse the map and for the in-game menu |
-| Other mods | used with Kerosene and Dispatch Life, no conflict seen; keys shared with TrueKeys (see above). [Mods tested together, with links](docs/MODS-COMPATIBLES.md#english) |
+| Other mods | used with Kerosene and Dispatch Life, no conflict seen; keys shared with TrueKeys (see above). List below |
 
 On another build, the map display, the game sync and the blips switch themselves off. Tested on one machine only.
+
+#### Mods tested together
+
+They ran with the map in the same game session, with no error in VISE's log (25 December 2026, map 1.41). Click a name to open the mod's page.
+
+| Mod | Tested version | What it does |
+|---|---|---|
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.0.2 | Runs the game |
+| [VISE](https://github.com/letilav0/VISE) | 0.9.10 | Runs the other mods |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Options and trainer menu |
+| [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Homes, cars and businesses to buy from the phone |
+| [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | First-person view on a gamepad |
+| [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | In-game achievements |
+
+[Settings to follow to avoid conflicts](docs/MODS-COMPATIBLES.md#english)
 
 ### Privacy and safety
 
