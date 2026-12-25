@@ -2,6 +2,10 @@
 
 Le numéro apparaît dans `mods\ViceHook.log` à la ligne `Initializing LeonidaNativeMap v…`. Jusqu'à la `1.0.0-fr.14`, il reprenait celui du projet d'origine suivi de `-fr.N` ; depuis, les versions sont numérotées `1.1`, `1.2`, `1.3`…
 
+## Prochaine version
+
+- **PengVIn : installation par le lanceur réparée.** Sur les PC où Rust n'a pas de version par défaut, le lanceur n'arrivait pas à compiler le mod (« rustup could not choose a version of cargo to run »). Le mod indique maintenant la version à utiliser, celle de PengVIn. Rien ne change sous Windows. Par [gw1337x](https://github.com/gw1337x) (#29).
+
 ## 1.41 — 25 décembre 2026
 
 - **Recaler sur la sauvegarde chargée** (#26). Nouveau bouton dans les réglages, à côté de la synchronisation : le mod relit ce que le jeu sait de la sauvegarde chargée et décoche ce qu'elle n'a pas trouvé. Utile quand on recommence une partie ou qu'on charge une sauvegarde plus ancienne. Les kits d'armes et ce que le jeu ne donne que par un nombre (véhicules remarquables, distributeurs) ne sont jamais décochés. L'état d'avant reste dans « Restaurer ma progression ».
