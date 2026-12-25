@@ -2,7 +2,7 @@
 
 Le numéro apparaît dans `mods\ViceHook.log` à la ligne `Initializing LeonidaNativeMap v…`. Jusqu'à la `1.0.0-fr.14`, il reprenait celui du projet d'origine suivi de `-fr.N` ; depuis, les versions sont numérotées `1.1`, `1.2`, `1.3`…
 
-## Prochaine version
+## 1.43 — 25 décembre 2026
 
 - **Relevés : une photo et la position de chaque objet ramassé.** Nouveau réglage, **désactivé par défaut**, à côté de la synchronisation avec le jeu. Activé, le mod prend une petite photo par seconde quand vous êtes à pied à moins de 40 m d'un marqueur non trouvé, et garde les dernières au moment du ramassage, avec votre position. Une touche « Photo », à choisir dans les réglages, en prend une à la demande. Tout reste sur votre PC, dans `LeonidaMap\releves` ; rien n'est envoyé. 1 Go de photos au plus. Les photos montrent la seule fenêtre du jeu (Windows 11) ; sous Windows 10 et PengVIn, seules les positions sont notées.
 - **Fiches : la photo, la vraie place et votre note.** La fiche montre les photos de vos relevés ; menu ouvert, on passe de l'une à l'autre, on choisit la principale ou on en supprime une. Une carte à collectionner ou un doublon d'or ramassé à plus de 3 m de son marqueur précise ce marqueur ; pour le reste, un bouton « Marqueur ici » le propose, et « Position d'origine » annule. « Modifier la note » réécrit le texte de la fiche. Tout est dans `LeonidaMap\releves\fiches.json` ; les données de la carte ne sont pas modifiées.

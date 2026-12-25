@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <sub>Version 1.42 · build du jeu / game build <code>1794606036</code> · VODKA + ViceHook ou/or VISE · par / by <b>Dimouch-Mod</b><br>
+  <sub>Version 1.43 · build du jeu / game build <code>1794606036</code> · VODKA + ViceHook ou/or VISE · par / by <b>Dimouch-Mod</b><br>
   Version dérivée, non officielle, de LeonidaInteractiveMap 1.0.0 (<a href="#licences-and-credits">crédits</a>) · <i>Unofficial derivative, not maintained by the original authors</i></sub>
 </p>
 
@@ -85,7 +85,7 @@ Un plugin `.asi` qui pose les objets à collectionner et les points d'intérêt 
 <summary><b>Mise à jour, vérification, désinstallation, VISE</b></summary>
 
 - **Avec VISE** (conseillé) : copier les mêmes éléments dans le dossier `plugins` au lieu de `mods`. Le journal est alors `vise.log`, à côté de `vodka.exe`, où les lignes du mod commencent par `[ViceHook] [LeonidaMap]`. Testé avec VISE 0.9.1.
-- **Vérifier que ça marche** : `mods\ViceHook.log` doit contenir une ligne `Initializing LeonidaNativeMap v1.42`.
+- **Vérifier que ça marche** : `mods\ViceHook.log` doit contenir une ligne `Initializing LeonidaNativeMap v1.43`.
 - **Mise à jour** : jeu fermé, remplacer `LeonidaNativeMap.asi` et les dossiers `data` et `icons` (une langue ajoutée par vous et pas encore intégrée au mod est à recopier ensuite dans `data\lang`). Garder `LeonidaNativeMap.ini`, `filters.txt`, `presets.txt`, `progress.json` et `learned_items.txt` : ce sont vos réglages, vos filtres et préréglages, votre progression et les correspondances apprises en jeu.
 - **Un seul mod de carte à la fois** : si `LeonidaMap.asi` (édition d'origine) est dans `mods`, le retirer. Même chose pour une ancienne copie du mod gardée sous un autre nom en `.asi` : elle serait lancée aussi.
 - **Votre progression** est dans `LeonidaMap\progress.json`, avec une copie de secours à côté (`progress.json.bak`). Pour repartir de zéro, supprimer les deux, jeu fermé. Le dossier `LeonidaMap\backups` garde en plus une copie par jour de jeu (les cinq dernières) : pour revenir à l'une d'elles, **Réglages > Synchronisation avec le jeu > Restaurer ma progression** (deux clics sur la copie). La progression remplacée reste dans cette liste. À la main, jeu fermé : copier la copie à la place de `progress.json`.
@@ -128,6 +128,11 @@ Un plugin `.asi` qui pose les objets à collectionner et les points d'intérêt 
   <img src="docs/images/themes.webp" alt="Le menu du mod dans ses quatre thèmes : Néon, Arcade, Stickers et Braise" width="100%">
   <br><sub>Le menu dans ses quatre thèmes : Néon, Arcade, Stickers et Braise (dessiné par le mod hors du jeu).</sub>
 </p>
+
+#### 📷 Relevés : photo et vraie place des objets
+- **Éteints par défaut.** À allumer dans Réglages > Synchronisation avec le jeu > « Relevés (photo et position des objets) ». À chaque objet ramassé, le mod garde quelques photos du jeu et votre position. La fiche montre ensuite ces photos, et le marqueur se place là où l'objet était vraiment.
+- **Tout reste sur votre PC**, dans `LeonidaMap\releves` : rien n'est envoyé. 1 Go de photos au plus. Les photos demandent Windows 11 ; sous Windows 10 et PengVIn, seules les positions sont notées.
+- **Votre note** : « Modifier la note », dans la fiche, réécrit son texte, relevés allumés ou non.
 
 #### 🧭 Itinéraire et tournée
 - **Itinéraire** (`U`) : en jeu, le mod pose la destination du jeu, avec son trajet GPS, sur l'objet non trouvé le plus proche de vos filtres ; sur la carte, sur le point survolé. Dès que l'objet est trouvé, la destination passe au plus proche restant de sa catégorie. Avec VISE 0.9.8 ou plus récent, l'itinéraire et la tournée ont leur propre tracé, comme celui d'une mission : votre destination reste la vôtre, et les deux s'affichent côte à côte (`route_slot=0` dans le `.ini` : comme avant).
@@ -230,8 +235,8 @@ Le mod demande au jeu lui-même ce que vous avez trouvé, sans autre plugin. Ce 
 
 Selon la famille, le jeu dit quel objet est trouvé, seulement qu'un objet l'a été, ou rien du tout. Le comportement dépend donc de la famille. En bref :
 
-- **Tout seul, même ce que vous aviez trouvé avant le mod** : cartes, flamants, boîtes à livres, doublons, armes uniques, opérations illégales, cascades, braquages, drones, défis de course, stands de tir.
-- **Tout seul, mais seulement à partir de maintenant** : magazines, livres et BD, art urbain, montres, météorites, base jumps, méditation, distributeurs remorquables, labos, véhicules remarquables (au scan).
+- **Tout seul, même ce que vous aviez trouvé avant le mod** : cartes, flamants, boîtes à livres, doublons, armes uniques, opérations illégales, cascades, braquages, drones, défis de course, stands de tir, lieux WAiNK, découvertes sous-marines, paniers de basket, presque tout l'art urbain, les styles et les tatouages de magazine.
+- **Tout seul, mais seulement à partir de maintenant** : magazines, livres et BD, montres, météorites, base jumps, méditation, distributeurs remorquables, labos, véhicules remarquables (au scan).
 - **À la main** : distributeurs ordinaires, contacts, véhicules remarquables et le reste.
 
 Il y a des exceptions, données dans le tableau.
@@ -411,7 +416,7 @@ A `.asi` plugin that puts collectibles and points of interest **on the game's ow
 <summary><b>Updating, checking, uninstalling, VISE</b></summary>
 
 - **With VISE** (recommended): copy the same items into the `plugins` folder instead of `mods`. The log is then `vise.log`, beside `vodka.exe`, where the mod's lines start with `[ViceHook] [LeonidaMap]`. Tested with VISE 0.9.1.
-- **Check that it works**: `mods\ViceHook.log` must contain a line `Initializing LeonidaNativeMap v1.42`.
+- **Check that it works**: `mods\ViceHook.log` must contain a line `Initializing LeonidaNativeMap v1.43`.
 - **Updating**: with the game closed, replace `LeonidaNativeMap.asi` and the `data` and `icons` folders (copy back afterwards into `data\lang` a language of your own not yet part of the mod). Keep `LeonidaNativeMap.ini`, `filters.txt`, `presets.txt`, `progress.json` and `learned_items.txt`: they hold your settings, filters and presets, progress and the matches learnt in game.
 - **One map mod at a time**: remove `LeonidaMap.asi` (original edition) if present, and any older copy of this mod kept under another `.asi` name: it would be loaded too.
 - **Your progress** is in `LeonidaMap\progress.json`, with a backup beside it (`progress.json.bak`). To start again from zero, delete both with the game closed. The `LeonidaMap\backups` folder also keeps one copy per day played (the last five): to go back to one, **Settings > Game Sync > Restore My Progress** (two clicks on the copy). The progress it replaces stays in that list. By hand, with the game closed: copy it over `progress.json`.
@@ -449,6 +454,7 @@ If the icons lag behind or run ahead while the map moves, try **Automatic Sync D
   <br><sub>The menu in its four themes: Neon, Arcade, Stickers and Ember (drawn by the mod outside the game).</sub>
 </p>
 
+- **Surveys (off by default)**: turn on Settings > Game Sync > "Surveys (photo and position of finds)" and, for each item you pick up, the mod keeps a few pictures of the game and your position. The card then shows them, and the marker moves to where the item really was. Everything stays on your PC, in `LeonidaMap\releves`: nothing is sent. Pictures need Windows 11; on Windows 10 and PengVIn, positions only. "Edit the note", in the card, rewrites its text with your own note.
 - **Route and tour**: `U` sets the game's destination, with its GPS route, on the nearest item left in your filters (on the map: on the hovered point); once it is found, the destination moves to the nearest one left of its category. `Shift` + `U` starts a tour of the 10 nearest items (5 to 20), each stop the nearest of those left; the destination moves on by itself when the item is found, or when you have been close and walked away. Both also start from the card, menu open ("➜ Route" and "⟳ Tour"). With VISE 0.9.8 or newer, routes and tours get a route of their own, drawn like a mission's: your destination stays yours and both show side by side (`route_slot=0` in the `.ini`: as before).
 - **Controller menu**: R3 + D-pad down while playing (not on the pause map) opens a small menu: your progress, the nearest item (or the tour's stop) and how many are left within 200 m; route, tour and teleport to the nearest, for all your filters or one category; tour length; search circle; mark as found; and a **Display** section (icons on the map, the minimap's mode down to "None", found items shown or hidden). Up and down to choose, left and right to change, A/✕ to confirm, B/○ to quit. While it is open its buttons are taken from the game; in a car, driving stays with the game. The shortcut can be changed in the settings (Keys section); `pad_menu=0` in the `.ini` turns it off.
 - On Windows, if the pause map freezes with a virtual controller, set `playstation_hid=0` under `[overlay]` in `LeonidaNativeMap.ini`. This skips direct DualShock 4 and DualSense detection, which is on by default. XInput and ViceHook still work.
@@ -486,8 +492,8 @@ If the icons lag behind or run ahead while the map moves, try **Automatic Sync D
 
 Depending on the family, the game says which item was found, only that one was, or nothing at all. In short:
 
-- **By itself, even what you found before the mod**: cards, flamingos, book swaps, doubloons, unique weapons, illegal operations, stunts, robberies, drones, race challenges, shooting ranges.
-- **By itself, but only from now on**: magazines, books and comics, street art, watches, meteorites, base jumps, meditation, towable ATMs, labs, standout vehicles (when scanned).
+- **By itself, even what you found before the mod**: cards, flamingos, book swaps, doubloons, unique weapons, illegal operations, stunts, robberies, drones, race challenges, shooting ranges, WAiNK spots, underwater discoveries, basketball hoops, nearly all the street art, magazine styles and tattoos.
+- **By itself, but only from now on**: magazines, books and comics, watches, meteorites, base jumps, meditation, towable ATMs, labs, standout vehicles (when scanned).
 - **By hand**: ordinary ATMs, contacts, standout vehicles and the rest.
 
 There are exceptions, given in the table.

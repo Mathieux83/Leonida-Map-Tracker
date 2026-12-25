@@ -18,6 +18,7 @@ bool decodePhoto(const std::filesystem::path&, int, Picture&) { return false; }
 }  // namespace lmap
 
 #else
+#define WINRT_NO_SOURCE_LOCATION  // else the path of this file on the builder's PC, user name included, ends up in the mod
 #include <unknwn.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>

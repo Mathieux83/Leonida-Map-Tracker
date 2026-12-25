@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <sub>Versión 1.42 · build del juego <code>1794606036</code> · VODKA + ViceHook o VISE · mod de <b>Dimouch-Mod</b><br>
+  <sub>Versión 1.43 · build del juego <code>1794606036</code> · VODKA + ViceHook o VISE · mod de <b>Dimouch-Mod</b><br>
   Continuación no oficial de LeonidaInteractiveMap 1.0.0 (<a href="#licencias-y-créditos">créditos</a>)</sub>
 </p>
 
@@ -78,7 +78,7 @@ El mod está probado con ViceHook 0.10.0 y 0.3.3.
 <summary><b>Actualizar, comprobar, desinstalar, VISE</b></summary>
 
 - **Con VISE** (recomendado): copia los mismos archivos en la carpeta `plugins` en lugar de `mods`. El registro es entonces `vise.log`, junto a `vodka.exe`; las líneas del mod empiezan por `[ViceHook] [LeonidaMap]`. Probado con VISE 0.9.1.
-- **Comprobar que funciona:** en `mods\ViceHook.log` aparece una línea `Initializing LeonidaNativeMap v1.42`.
+- **Comprobar que funciona:** en `mods\ViceHook.log` aparece una línea `Initializing LeonidaNativeMap v1.43`.
 - **Actualizar:** cierra el juego y sustituye `LeonidaNativeMap.asi` y las carpetas `data` e `icons`. Conserva `LeonidaNativeMap.ini`, `filters.txt`, `presets.txt`, `progress.json` y `learned_items.txt`. Ahí están tus ajustes, filtros, plantillas, tu progreso y las asociaciones aprendidas.
 - **Un solo mod de mapa a la vez:** quita `LeonidaMap.asi` (la versión original) y las copias antiguas de este mod con otro nombre. Si no, se cargarían también.
 - **Tu progreso** está en `LeonidaMap\progress.json`, con una copia de seguridad al lado (`progress.json.bak`). Para empezar de cero, cierra el juego y borra los dos.
@@ -129,6 +129,7 @@ Abre el mapa y pulsa `N`. En los ajustes, en «Idioma / Language», elige **Espa
 - **Configuración al abrir el mapa por primera vez:** idioma, marcadores, primer filtro, minimapa, sonido. Puedes volver a abrirla desde los ajustes.
 - **En el mapa de pausa:** más de 4.000 marcadores de MapGenie, más los de Gamersky. Quedan bien colocados también en formato ultrapanorámico. Al pasar por encima aparece una ficha con título, lugar, distancia y estado, **con el ratón o con el círculo de selección del mando**. Con el mando: **mantén Y/△** para marcar como encontrado el objeto de la ficha, **mantén X/□** para teletransportarte allí (fuera de los iconos del juego, X también pone un marcador del juego; una pulsación corta de X lo quita).
 - **Filtros y plantillas:** los filtros se conservan hasta la siguiente sesión. Puedes guardar con un nombre hasta ocho combinaciones propias.
+- **Registros (desactivados de serie):** con el ajuste «Registros (foto y posición de los hallazgos)» activado, por cada objeto que recoges el mod guarda unas fotos del juego y tu posición. La ficha las muestra después, y el marcador pasa a donde estaba de verdad el objeto. Todo queda en tu PC (`LeonidaMap\releves`), no se envía nada. Las fotos necesitan Windows 11. Con «Editar la nota» escribes tu propia nota.
 - **Ruta y recorrido:** `U` pone el destino del juego, con su ruta GPS, en el objeto más cercano que te falta según tus filtros (en el mapa: en el punto bajo el cursor). Cuando lo encuentras, el destino salta al siguiente de su categoría. `Mayús` + `U` empieza un recorrido por los 10 objetos más cercanos (de 5 a 20); el destino avanza solo cuando encuentras el objeto o cuando estuviste cerca y sigues adelante. Las dos cosas se pueden hacer también con los botones de la ficha con el menú abierto. Con VISE 0.9.8 o más reciente, la ruta y el recorrido tienen su propio trazado, dibujado como el de una misión: tu destino sigue siendo tuyo y los dos se muestran a la vez (`route_slot=0` en el `.ini`: como antes).
 - **Menú de mando:** R3 + cruceta abajo abre en el juego (no en el mapa de pausa) un pequeño menú: tu progreso, el objeto más cercano (o la parada del recorrido) y cuántos faltan en 200 m a la redonda; ruta, recorrido y teletransporte al más cercano, para todos los filtros o una categoría; longitud del recorrido; círculo de búsqueda; marcar como encontrado; y la sección **Pantalla** (iconos en el mapa, modo del minimapa hasta «Nada», mostrar u ocultar los objetos encontrados). Arriba y abajo para elegir, izquierda y derecha para cambiar, A/✕ confirma, B/○ sale. Mientras está abierto, le quita sus botones al juego; en el coche, la conducción sigue siendo del juego. La combinación de botones se cambia en los ajustes (sección Teclas); `pad_menu=0` en el `.ini` lo desactiva.
 - **Círculo de búsqueda (sin spoilers):** ajuste «Círculo de búsqueda» (sección En el mapa, o en el menú de mando): 25, 50, 100 o 150 m. Cada objeto aún no encontrado aparece solo como un círculo que lo contiene, siempre el mismo; el objeto nunca está en el centro. La ruta, el recorrido, el teletransporte y el minimapa apuntan al círculo; la ficha oculta el texto de la guía. ¿Te has atascado? «Mostrar el lugar exacto», en la ficha o en el menú de mando.
@@ -154,8 +155,8 @@ Abre el mapa y pulsa `N`. En los ajustes, en «Idioma / Language», elige **Espa
 
 Según el tipo, el juego dice exactamente qué objeto has encontrado, solo que has encontrado uno, o nada. En resumen:
 
-- **Solo, también lo encontrado antes del mod:** tarjetas coleccionables, flamencos, intercambio de libros, doblones, armas únicas, operaciones ilegales, acrobacias, atracos, drones, desafíos de carreras, galerías de tiro.
-- **Solo, pero a partir de ahora:** revistas, libros y cómics, arte urbano, relojes, meteoritos, saltos BASE, meditación, cajeros arrancables, laboratorios, vehículos destacados (al escanearlos).
+- **Solo, también lo encontrado antes del mod:** tarjetas coleccionables, flamencos, intercambio de libros, doblones, armas únicas, operaciones ilegales, acrobacias, atracos, drones, desafíos de carreras, galerías de tiro, lugares de WAiNK, descubrimientos submarinos, canastas, casi todo el arte urbano, estilos y tatuajes de revistas.
+- **Solo, pero a partir de ahora:** revistas, libros y cómics, relojes, meteoritos, saltos BASE, meditación, cajeros arrancables, laboratorios, vehículos destacados (al escanearlos).
 - **A mano:** cajeros normales, contactos, vehículos excepcionales y el resto.
 
 Las excepciones están en la tabla.

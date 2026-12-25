@@ -5186,6 +5186,22 @@ int main(int argc, char** argv) {
             st.routeMarker = {};
             draw();
             CHECK(has(BTN_PLACE_HERE));
+            {
+                // The same in each language, every one with these texts of its own
+                const lmap::Translations savedTexts = st.texts;
+                st.texts.load(assetsDir / "data" / "lang", "en");
+                const std::wstring english = st.texts.text("ui.note_edit");
+                for (const std::string lang : {"fr", "en", "de", "ru", "zh", "es", "pt-BR", "it", "pl"}) {
+                    st.texts.load(assetsDir / "data" / "lang", lang);
+                    CHECK((st.texts.text("ui.note_edit") == english) == (lang == "en"));
+                    st.card.index = 1;
+                    CHECK(drawPhoto());
+                    saveShot(d2dCtx.Get(), rt.Get(), "fiche-langue-" + lang);
+                }
+                st.card.index = 0;
+                st.texts = savedTexts;
+                draw();
+            }
 
             // The note: every key is its own, given up only when asked twice, kept when the menu goes
             CHECK(press(BTN_NOTE_EDIT) && st.noteEditing && st.typingText());

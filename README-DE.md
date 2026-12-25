@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <sub>Stand: Version 1.42 · Spiel-Build <code>1794606036</code> · VODKA + ViceHook oder VISE · Mod von <b>Dimouch-Mod</b><br>
+  <sub>Stand: Version 1.43 · Spiel-Build <code>1794606036</code> · VODKA + ViceHook oder VISE · Mod von <b>Dimouch-Mod</b><br>
   Inoffizielle Weiterentwicklung von LeonidaInteractiveMap 1.0.0 (<a href="#lizenzen-und-dank">Dank</a>)</sub>
 </p>
 
@@ -78,7 +78,7 @@ Getestet ist die Mod mit ViceHook 0.10.0 und 0.3.3.
 <summary><b>Aktualisieren, prüfen, entfernen, VISE</b></summary>
 
 - **Mit VISE** (empfohlen): Kopiere dieselben Dateien in den Ordner `plugins` statt `mods`. Das Protokoll ist dann `vise.log` neben `vodka.exe`; die Zeilen der Mod beginnen mit `[ViceHook] [LeonidaMap]`. Getestet mit VISE 0.9.1.
-- **Prüfen, ob es läuft:** In `mods\ViceHook.log` steht eine Zeile `Initializing LeonidaNativeMap v1.42`.
+- **Prüfen, ob es läuft:** In `mods\ViceHook.log` steht eine Zeile `Initializing LeonidaNativeMap v1.43`.
 - **Aktualisieren:** Beende das Spiel und ersetze `LeonidaNativeMap.asi` sowie die Ordner `data` und `icons`. Behalte `LeonidaNativeMap.ini`, `filters.txt`, `presets.txt`, `progress.json` und `learned_items.txt`. Darin stecken deine Einstellungen, Filter, Vorlagen, dein Fortschritt und die gelernten Zuordnungen.
 - **Nur eine Karten-Mod auf einmal:** Entferne `LeonidaMap.asi` (die ursprüngliche Ausgabe) und ältere Kopien dieser Mod unter anderem Namen. Sie würden sonst mitgeladen.
 - **Dein Fortschritt** liegt in `LeonidaMap\progress.json`, daneben eine Sicherung (`progress.json.bak`). Um bei null zu beginnen, beende das Spiel und lösche beide.
@@ -129,6 +129,7 @@ Laufen die Symbole beim Verschieben der Karte voraus oder hinterher? Dann probie
 - **Einrichtung beim ersten Öffnen der Karte:** Sprache, Markierungen, erster Filter, Minimap, Ton. Du kannst sie in den Einstellungen erneut öffnen.
 - **Auf der Pausenkarte:** über 4.000 Markierungen von MapGenie, dazu die von Gamersky. Sie sitzen auch im Ultrawide-Format richtig. Beim Überfahren erscheint eine Detailkarte mit Titel, Ort, Entfernung und Status, **mit der Maus oder dem Auswahlkreis des Controllers**. Mit dem Controller: **Y/△ halten**, um das Objekt der Detailkarte als gefunden zu markieren, **X/□ halten**, um dorthin zu teleportieren (abseits der Symbole des Spiels setzt X auch eine Markierung des Spiels; kurz X drücken entfernt sie).
 - **Filter und Vorlagen:** Filter bleiben bis zur nächsten Sitzung erhalten. Bis zu acht eigene Zusammenstellungen speicherst du unter einem Namen.
+- **Aufzeichnungen (standardmäßig aus):** Ist die Einstellung „Aufzeichnungen (Foto und Position der Funde)“ an, behält die Mod bei jedem aufgehobenen Objekt ein paar Bilder des Spiels und deine Position. Die Karte des Objekts zeigt sie danach, und die Markierung rückt dorthin, wo das Objekt wirklich lag. Alles bleibt auf deinem PC (`LeonidaMap\releves`), nichts wird gesendet. Bilder nur unter Windows 11. Mit „Notiz bearbeiten“ schreibst du deine eigene Notiz.
 - **Route und Tour:** `U` setzt das Ziel des Spiels samt GPS-Route auf das nächste fehlende Objekt deiner Filter (auf der Karte: auf den Punkt unter dem Mauszeiger). Ist es gefunden, springt das Ziel zum nächsten seiner Kategorie. `Umschalt` + `U` startet eine Tour durch die 10 nächsten Objekte (5 bis 20); das Ziel rückt von selbst weiter, wenn das Objekt gefunden ist oder du nah dran warst und weitergehst. Beides geht auch über die Knöpfe der Detailkarte bei offenem Menü. Mit VISE 0.9.8 oder neuer bekommen Route und Tour eine eigene Route, gezeichnet wie die einer Mission: dein Ziel bleibt deins, und beide werden nebeneinander angezeigt (`route_slot=0` in der `.ini`: wie bisher).
 - **Controller-Menü:** R3 + Steuerkreuz unten öffnet im Spiel (nicht auf der Pausenkarte) ein kleines Menü: dein Fortschritt, das nächste Objekt (oder der Halt der Tour) und wie viele im Umkreis von 200 m fehlen; Route, Tour und Teleport zum nächsten, für alle Filter oder eine Kategorie; Länge der Tour; Suchkreis; als gefunden markieren; dazu der Abschnitt **Anzeige** (Symbole auf der Karte, Modus der Minimap bis „Nichts“, gefundene Objekte zeigen oder ausblenden). Hoch und runter zum Wählen, links und rechts zum Ändern, A/✕ bestätigt, B/○ beendet. Solange es offen ist, nimmt es dem Spiel seine Tasten; im Auto bleibt das Fahren beim Spiel. Die Tastenkombination änderst du in den Einstellungen (Abschnitt Tasten); `pad_menu=0` in der `.ini` schaltet es ab.
 - **Suchkreis (ohne Spoiler):** Einstellung „Suchkreis“ (Abschnitt Auf der Karte, oder im Controller-Menü): 25, 50, 100 oder 150 m. Jedes noch nicht gefundene Objekt erscheint nur als Kreis, der es enthält, immer derselbe; das Objekt liegt nie in seiner Mitte. Route, Tour, Teleport und Minimap zielen auf den Kreis; die Detailkarte blendet den Text des Guides aus. Kommst du nicht weiter? „Genauen Ort zeigen“, auf der Detailkarte oder im Controller-Menü.
@@ -154,8 +155,8 @@ Laufen die Symbole beim Verschieben der Karte voraus oder hinterher? Dann probie
 
 Je nach Art sagt das Spiel genau, welches Objekt du gefunden hast, nur dass es eines war, oder gar nichts. Kurz gesagt:
 
-- **Von selbst, auch Funde vor der Mod:** Sammelkarten, Flamingos, Buchtausch, Dublonen, einzigartige Waffen, illegale Operationen, Stunts, Überfälle, Drohnen, Rennherausforderungen, Schießstände.
-- **Von selbst, aber erst ab jetzt:** Magazine, Bücher und Comics, Streetart, Uhren, Meteoriten, Basejumps, Meditation, abschleppbare Geldautomaten, Labore, außergewöhnliche Fahrzeuge (beim Scannen).
+- **Von selbst, auch Funde vor der Mod:** Sammelkarten, Flamingos, Buchtausch, Dublonen, einzigartige Waffen, illegale Operationen, Stunts, Überfälle, Drohnen, Rennherausforderungen, Schießstände, WAiNK-Locations, Unterwasserentdeckungen, Basketballkörbe, fast die ganze Streetart, Styles und Tattoos aus Magazinen.
+- **Von selbst, aber erst ab jetzt:** Magazine, Bücher und Comics, Uhren, Meteoriten, Basejumps, Meditation, abschleppbare Geldautomaten, Labore, außergewöhnliche Fahrzeuge (beim Scannen).
 - **Von Hand:** normale Geldautomaten, Kontakte, außergewöhnliche Fahrzeuge und der Rest.
 
 Die Ausnahmen stehen in der Tabelle.
