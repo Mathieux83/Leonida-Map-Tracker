@@ -5178,7 +5178,12 @@ int main(int argc, char** argv) {
             CHECK(press(BTN_PLACE_HERE) && st.data.getMarker(ref)->wx == r.x && st.data.getMarker(ref)->moved);
             draw();
             saveShot(d2dCtx.Get(), rt.Get(), "fiche-precisee");
+            RouteRequest route;
+            bridge.takeRoute(route);
+            st.routeMarker = ref;
             CHECK(!has(BTN_PLACE_HERE) && press(BTN_PLACE_ORIGINAL) && st.data.getMarker(ref)->wx == origin.wx);
+            CHECK(bridge.takeRoute(route) && std::fabs(route.wx - origin.wx - st.cfg.offsetWx) < 0.01);  // the route follows
+            st.routeMarker = {};
             draw();
             CHECK(has(BTN_PLACE_HERE));
 

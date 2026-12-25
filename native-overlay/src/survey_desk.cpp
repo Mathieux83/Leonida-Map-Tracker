@@ -14,7 +14,7 @@ constexpr double kJumpM = 60.0;  // in a quarter of a second: a teleport
 
 bool SurveyDesk::placeBySurvey(OverlayAppState& st, const std::string& key) {
     const Marker* m = st.data.getMarker(st.data.refOf(key));
-    if (!m) return false;
+    if (!m || st.edits.locked()) return false;  // what was decided is not known yet
     if (const MarkerEdit* e = st.edits.find(key); e && (e->hasPlace || e->original)) return false;
     const SurveyRecord* r = st.surveys.best(*m);
     if (!r || correctionFor(*r, *m) != Correction::Automatic) return false;
@@ -29,6 +29,13 @@ bool SurveyDesk::placeBySurvey(OverlayAppState& st, const std::string& key) {
     return true;
 }
 
+void SurveyDesk::placeAll(OverlayAppState& st) {
+    int placed = 0;
+    for (const auto& key : st.surveys.markers()) placed += placeBySurvey(st, key) ? 1 : 0;
+    if (placed > 0) st.edits.save();
+    st.data.applyEdits(st.edits);
+}
+
 void SurveyDesk::openRecorder(OverlayAppState& st) {
     if (m_recorder) return;
     m_recorder = std::make_unique<SurveyRecorder>(SurveyStore(st.baseDir / "releves"),
@@ -39,10 +46,7 @@ void SurveyDesk::init(OverlayAppState& st, const GameItemMap& items) {
     const auto folder = st.baseDir / "releves";
     st.edits.load(folder / "fiches.json");
     st.surveys.load(SurveyStore(folder).readAll());
-    int placed = 0;
-    for (const auto& key : st.surveys.markers()) placed += placeBySurvey(st, key) ? 1 : 0;
-    if (placed > 0) st.edits.save();
-    st.data.applyEdits(st.edits);
+    placeAll(st);
     if (!st.edits.all().empty()) vh::log("Cards: %zu changed by the player or a survey", st.edits.all().size());
     std::unordered_set<std::string> keys;
     for (const auto& item : items.items()) {
@@ -76,7 +80,7 @@ void SurveyDesk::tick(OverlayAppState& st, SharedBridge& bridge, const PlayerTel
     const uint64_t nowMs = GetTickCount64();
     if (nowMs >= m_retryMs) {
         m_retryMs = nowMs + 5000;
-        st.edits.retry();
+        if (st.edits.retry()) placeAll(st);
     }
     if (!st.photoToDelete.empty()) {  // from the card, surveys on or not
         const std::string photo = std::exchange(st.photoToDelete, {});
@@ -191,7 +195,8 @@ void SurveyDesk::tellResults(OverlayAppState& st) {
     }
 }
 
-void SurveyDesk::stop() {
+void SurveyDesk::stop(OverlayAppState& st) {
+    st.edits.retry();
     if (!m_recorder) return;
     for (auto& [serial, record] : m_pending.ready(GetTickCount64(), true)) m_recorder->write(serial, std::move(record));
     m_recorder->stop();

@@ -826,7 +826,8 @@ MarkerRef MapDataStore::refOf(const std::string& key) const {
 }
 
 bool MapDataStore::setEdit(Marker& m, const MarkerEdit* edit) {
-    const bool place = edit && edit->hasPlace && !edit->original && std::isfinite(edit->x) && std::isfinite(edit->y) && std::isfinite(edit->z);
+    const bool place = edit && edit->hasPlace && !edit->original && std::isfinite(edit->x) && std::isfinite(edit->y) && std::isfinite(edit->z) &&
+                       std::hypot(edit->x - m.ox, edit->y - m.oy) <= kMaxMoveM;
     const double wx = place ? edit->x : m.ox, wy = place ? edit->y : m.oy;
     const bool changed = wx != m.wx || wy != m.wy;
     m.wx = wx;

@@ -181,17 +181,18 @@ struct OverlayAppState {
         std::string key;
         std::vector<std::string> photos;
         int index = 0;
-        bool deleteArmed = false;
+        std::string deleteArmed;  // the picture the button was pressed for once
     };
     Card card;
     std::unordered_set<std::string> badPhotos;  // gone or damaged: not shown again this session
     std::string photoToDelete;  // asked by the card, done by SurveyDesk
     void refreshCard(const Marker& m) {
-        if (card.key != m.progressKey) card = Card{m.progressKey, {}, 0, false};
+        if (card.key != m.progressKey) card = Card{m.progressKey, {}, 0, {}};
         const MarkerEdit* e = edits.find(m.progressKey);
         card.photos = surveys.photos(m.progressKey, e ? e->mainPhoto : std::string{});
         std::erase_if(card.photos, [this](const std::string& p) { return badPhotos.count(p) != 0; });
         card.index = std::clamp(card.index, 0, std::max(0, static_cast<int>(card.photos.size()) - 1));
+        if (card.photos.empty() || card.photos[static_cast<size_t>(card.index)] != card.deleteArmed) card.deleteArmed.clear();
     }
 
     // The note being written, on the card of the pinned marker

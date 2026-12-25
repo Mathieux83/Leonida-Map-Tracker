@@ -145,6 +145,7 @@ public:
     bool loadAll(const std::filesystem::path& baseDir);
 
     // The player's own changes (marker_edits.h) over the data: all of them, or one marker's. False: no such marker
+    static constexpr double kMaxMoveM = 2000.0;  // farther: a file changed by hand, or damaged
     void applyEdits(const MarkerEdits& edits);
     bool applyEdit(const std::string& key, const MarkerEdit* edit);
     MarkerRef refOf(const std::string& key) const;

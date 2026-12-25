@@ -8,7 +8,7 @@ namespace lmap {
 // A text being written, several lines, with its caret (an index into the text). Never stops inside a surrogate pair.
 class TextBox {
 public:
-    static constexpr size_t kMax = 1000;
+    static constexpr size_t kMax = 3000;  // above the longest text of the guides
 
     void set(std::wstring text) {
         m_text.clear();

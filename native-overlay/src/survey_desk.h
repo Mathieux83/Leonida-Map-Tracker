@@ -23,13 +23,14 @@ public:
     // Every turn of the loop, after the game sync
     void tick(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, const GameItemMap& items,
               HWND game);
-    void stop();
+    void stop(OverlayAppState& st);
 
 private:
     std::string newId();
     void openRecorder(OverlayAppState& st);
     // By its surveys, when nothing else was decided for that marker. True: moved
     static bool placeBySurvey(OverlayAppState& st, const std::string& key);
+    static void placeAll(OverlayAppState& st);
     void photoKey(OverlayAppState& st, const PlayerTelemetry& tel, uint64_t nowMs, uint32_t build);
     void tellResults(OverlayAppState& st);
 

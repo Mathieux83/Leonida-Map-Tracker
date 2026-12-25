@@ -192,10 +192,11 @@ void startTeleport(ActiveTeleport& tp, const lmap::TeleportRequest& req) {
     tp.groundWorks = groundWorks;
     tp.phase = ActiveTeleport::Phase::Going;
     tp.req = req;
+    if (isPedSittingInAnyVehicle(ped)) tp.req.hasZ = false;  // a car goes to the ground, not on a roof or in a room
     tp.target = target;
     tp.origin = origin;
     tp.hold = vh::Vector3{static_cast<float>(req.wx), static_cast<float>(req.wy),
-                          req.hasZ ? std::max(kTeleportHoldZ, req.z + 20.0f) : kTeleportHoldZ, 0.0f};
+                          tp.req.hasZ ? std::max(kTeleportHoldZ, req.z + 20.0f) : kTeleportHoldZ, 0.0f};
     tp.hasVelocity = vh::nativeAvailable(ID_SET_ENTITY_VELOCITY);
     tp.hasWater = vh::nativeAvailable(ID_GET_WATER_HEIGHT_NO_WAVES);
     tp.wait.start(GetTickCount64());

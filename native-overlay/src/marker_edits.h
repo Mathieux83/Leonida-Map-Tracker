@@ -28,7 +28,10 @@ public:
     FileRead load(const std::filesystem::path& path, DWORD waitMs = 1000);
     // False: not written now, tried again by retry(). Never over a file that could not be read.
     bool save();
-    void retry() { if (m_unsaved) save(); }
+    // True: a file held until now has just been read, what it holds is to be shown
+    bool retry();
+    // There, but not read yet: what is missing here may be in it
+    bool locked() const { return m_locked; }
     const MarkerEdit* find(const std::string& key) const {
         const auto it = m_edits.find(key);
         return it == m_edits.end() ? nullptr : &it->second;
@@ -39,6 +42,7 @@ public:
 private:
     static bool parse(const std::string& text, std::unordered_map<std::string, MarkerEdit>& out);
     std::string text() const;
+    void take(const std::string& text);  // the file's, under what was changed since; damaged: the copy of before
     std::unordered_map<std::string, MarkerEdit> m_edits;
     std::filesystem::path m_path;
     bool m_locked = false;   // there, not read yet

@@ -374,3 +374,4 @@ input.note_original = Original note
 input.placed_here = Marker moved to where you stood
 input.placed_original = Marker back to its original position
 survey.moved = Marker refined (%.0f m)
+ui.note_resume = Resume my note
