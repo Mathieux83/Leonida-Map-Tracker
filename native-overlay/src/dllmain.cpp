@@ -20,6 +20,7 @@
 #include "gps_route.h"
 #include "blip_text.h"
 #include "overlay_window.h"
+#include "pickup_watch.h"
 #include "pad_menu.h"
 #include "shared_state.h"
 #include "teleport_plan.h"
@@ -631,6 +632,33 @@ void scriptLoop() {
         }
     };
 
+    // Surveys: the category counters read at every frame, only while the surveys are on (pickup_watch.h)
+    lmap::PickupWatch pickupWatch;
+    lmap::OpenPickups openPickups;
+    std::vector<uint32_t> pickupCategories;
+    uint32_t pickupSerial = 0;
+    size_t pickupCursor = 0;
+    // An object the game now says is found: ticked as before, and the id of the pickup seen in its category
+    auto reportFound = [&](size_t i, const lmap::PlayerTelemetry& now) {
+        scanReported[i] = true;
+        double wx = now.wx, wy = now.wy;
+        bool placed = now.valid;
+        lmap::Pickup p;
+        if (scanBaselineDone && openPickups.take(scanCategory[i], p)) {
+            g_bridge.resolvePickup(p.serial, scanHashes[i]);
+            wx = p.at.wx;
+            wy = p.at.wy;
+            placed = true;
+        }
+        if (!scanByPosition[i] || !scanBaselineDone) {
+            // 'p' items found before this session: no position, only a learnt marker
+            // or a complete pool can tick them (overlay thread)
+            pushFoundOnce(scanHashes[i]);
+        } else if (placed) {
+            scanFinds.add({scanHashes[i], wx, wy, {}});
+        }
+    };
+
     while (!g_bridge.shutdownRequested.load(std::memory_order_relaxed)) {
         ++ticks;
         // The pauses and the path are counted in time: in frames they shrank as the frame rate rose (a path of
@@ -756,6 +784,7 @@ void scriptLoop() {
         auto restartSync = [&](bool whereKnown) {
             settleFinds(scanFinds, whereKnown);
             settleFinds(statFinds, whereKnown);
+            if (!whereKnown) g_bridge.cancelPickups();
             if (scanBaselineDone) vh::log("Game sync: a save is loading, the finds are read again");
             scanBaselineDone = statBaselineDone = false;
             scanCursor = statCursor = 0;
@@ -820,6 +849,35 @@ void scriptLoop() {
 
         // 4. Ask the game which collectibles are found (once a save is running)
         pedValidTicks = tel.valid ? pedValidTicks + 1 : 0;
+        if (!g_bridge.surveysOn.load(std::memory_order_relaxed) || !scanBaselineDone || counters.empty()) {
+            pickupWatch.reset();
+            openPickups.clear();
+            pickupCategories.clear();
+        } else if (tel.valid) {
+            if (pickupCategories.empty()) {
+                for (uint32_t c : scanCategory) {
+                    if (c != 0 && std::find(pickupCategories.begin(), pickupCategories.end(), c) == pickupCategories.end()) pickupCategories.push_back(c);
+                }
+            }
+            for (uint32_t category : pickupCategories) {
+                const int rose = pickupWatch.update(category, vh::invoke<int>(ID_COLLECTABLE_CATEGORY_GET_NUM_FOUND,
+                                                                              static_cast<uint64_t>(category), static_cast<uint64_t>(0)));
+                for (int n = 0; n < rose; ++n) {
+                    const lmap::Pickup p{++pickupSerial, category, 0, tel, nowMs};
+                    g_bridge.pushPickup(p);
+                    openPickups.add(p);
+                    pickupCursor = 0;
+                }
+            }
+            // Which object it was: those of its category first, without waiting for the pass
+            for (int budget = 64; budget > 0 && !openPickups.empty() && pickupCursor < scanHashes.size(); ++pickupCursor) {
+                if (scanReported[pickupCursor] || !openPickups.wants(scanCategory[pickupCursor])) continue;
+                --budget;
+                if (vh::invoke<int>(ID_COLLECTABLE_GET_NUM_FOUND, scanHashes[pickupCursor]) > 0) reportFound(pickupCursor, tel);
+            }
+            if (pickupCursor >= scanHashes.size()) pickupCursor = 0;  // the id may follow its counter
+            openPickups.expire(nowMs);
+        }
         if (!scanHashes.empty() && pedValidTicks > 120 && nowMs >= scanResumeMs &&
             g_bridge.gameSyncEnabled.load(std::memory_order_relaxed)) {
             for (int n = 0; n < 12 && scanCursor < scanHashes.size(); ++n, ++scanCursor) {
@@ -827,16 +885,7 @@ void scriptLoop() {
                     scanCategory[scanCursor] = vh::invoke<uint32_t>(ID_COLLECTABLE_GET_CATEGORY, scanHashes[scanCursor]);
                 }
                 if (scanReported[scanCursor]) continue;
-                if (vh::invoke<int>(ID_COLLECTABLE_GET_NUM_FOUND, scanHashes[scanCursor]) > 0) {
-                    scanReported[scanCursor] = true;
-                    if (!scanByPosition[scanCursor] || !scanBaselineDone) {
-                        // 'p' items found before this session: no position, only a learnt marker
-                        // or a complete pool can tick them (overlay thread)
-                        pushFoundOnce(scanHashes[scanCursor]);
-                    } else if (tel.valid) {
-                        scanFinds.add({scanHashes[scanCursor], tel.wx, tel.wy, {}});
-                    }
-                }
+                if (vh::invoke<int>(ID_COLLECTABLE_GET_NUM_FOUND, scanHashes[scanCursor]) > 0) reportFound(scanCursor, tel);
             }
             if (scanCursor >= scanHashes.size()) {
                 settleFinds(scanFinds, true);

@@ -891,6 +891,11 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
         case BTN_OPEN_RELEASE_PAGE:  // the player's browser, on the mod's own page
             ShellExecuteW(nullptr, L"open", kReleasePage, nullptr, nullptr, SW_SHOWNORMAL);
             break;
+        case SET_SURVEYS:
+            st.cfg.surveys = !st.cfg.surveys;
+            if (st.cfg.surveys) st.showToast(tr(st, "survey.on"), 6.0);
+            st.saveConfig();
+            break;
         case SET_COLLECT_SOUND:
             st.cfg.collectSound = !st.cfg.collectSound;
             if (st.cfg.collectSound) playCollectChime();  // heard when switched on
@@ -1304,6 +1309,7 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
         if (keyEdge(st.cfg.routeKey, m_prevRouteKey) && m_waysRoute.take(KeyWays::Own, st.animTime)) {
             performRoute(st, bridge, tel, (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0);
         }
+        if (keyEdge(st.cfg.photoKey, m_prevPhotoKey) && !st.nativeMap.active) st.photoAsked = true;
         const DelayKeys delay = delayKeys();
         const UINT delayMinus = keyOfAnAction(st.cfg, delay.minus) ? 0 : delay.minus;
         const UINT delayPlus = keyOfAnAction(st.cfg, delay.plus) ? 0 : delay.plus;
@@ -1314,7 +1320,7 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
             nudgeSyncDelay(st, +1);
         }
     } else {
-        for (KeyPress* key : {&m_prevMenuKey, &m_prevOverlayKey, &m_prevCollectKey, &m_prevTeleportKey, &m_prevRouteKey,
+        for (KeyPress* key : {&m_prevMenuKey, &m_prevOverlayKey, &m_prevCollectKey, &m_prevTeleportKey, &m_prevRouteKey, &m_prevPhotoKey,
                               &m_prevSyncMinusKey, &m_prevSyncPlusKey}) key->ignoreHeld();
     }
 }

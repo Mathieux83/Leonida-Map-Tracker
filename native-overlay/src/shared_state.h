@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 #include "game_progress.h"
 #include "game_sync.h"
@@ -30,6 +31,15 @@ struct PlayerTelemetry {
     double waypointWx = 0.0;
     double waypointWy = 0.0;
     uint64_t tickCount = 0;
+};
+
+// Surveys: an object just taken, seen from its category's count (pickup_watch.h)
+struct Pickup {
+    uint32_t serial = 0;
+    uint32_t category = 0;
+    uint32_t hash = 0;  // 0: not known yet
+    PlayerTelemetry at;
+    uint64_t atMs = 0;
 };
 
 // A route: the game's own destination put on a marker (HUD::_SET_NEW_WAYPOINT_AT_COORD), or taken off.
@@ -112,6 +122,35 @@ struct SharedBridge {
         std::vector<std::pair<double, double>> trail;
     };
     std::vector<FoundAt> foundAt;
+
+    // Surveys: the script thread tells a pickup at once, then its object's id as soon as the game gives it
+    std::atomic<bool> surveysOn{false};  // set by the overlay
+    std::mutex pickupMtx;
+    std::vector<Pickup> pickupsSeen;
+    std::vector<std::pair<uint32_t, uint32_t>> pickupsResolved;  // serial, id
+    bool pickupsCancelled = false;
+    void pushPickup(const Pickup& p) {
+        std::lock_guard<std::mutex> lk(pickupMtx);
+        pickupsSeen.push_back(p);
+    }
+    void resolvePickup(uint32_t serial, uint32_t hash) {
+        std::lock_guard<std::mutex> lk(pickupMtx);
+        pickupsResolved.emplace_back(serial, hash);
+    }
+    // Another save, noticed after the fact: the last ones may not be pickups at all
+    void cancelPickups() {
+        std::lock_guard<std::mutex> lk(pickupMtx);
+        pickupsSeen.clear();
+        pickupsResolved.clear();
+        pickupsCancelled = true;
+    }
+    // True: those taken before are to be dropped
+    bool takePickups(std::vector<Pickup>& seen, std::vector<std::pair<uint32_t, uint32_t>>& resolved) {
+        std::lock_guard<std::mutex> lk(pickupMtx);
+        seen = std::exchange(pickupsSeen, {});
+        resolved = std::exchange(pickupsResolved, {});
+        return std::exchange(pickupsCancelled, false);
+    }
 
     // Minimap blips: the overlay thread publishes the nearest uncollected
     // markers, the script thread keeps one game blip on each.

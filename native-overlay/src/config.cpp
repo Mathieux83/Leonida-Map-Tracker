@@ -99,6 +99,7 @@ constexpr KeySlot kKeySlots[kKeyActions] = {
     {&Config::quickTeleportKey, &Config::quickTeleportKeyName, "quick_teleport_key"},
     {&Config::quickSourceKey, &Config::quickSourceKeyName, "quick_source_key"},
     {&Config::routeKey, &Config::routeKeyName, "route_key"},
+    {&Config::photoKey, &Config::photoKeyName, "photo_key"},
 };
 const KeySlot& slotOf(KeyAction a) { return kKeySlots[static_cast<int>(a)]; }
 }  // namespace
@@ -126,6 +127,7 @@ void Config::parseKeys() {
     quickTeleportKey = parseKeyName(quickTeleportKeyName, 'G');
     quickSourceKey   = parseKeyName(quickSourceKeyName, VK_TAB);
     routeKey         = parseKeyName(routeKeyName, 'U');
+    photoKey         = parseKeyName(photoKeyName, 0);
 }
 
 std::string Config::normalizeLanguage(const std::string& value) {
@@ -334,6 +336,8 @@ bool Config::load(const std::filesystem::path& iniPath) {
             setupDone = parseBool(v, true);
         } else if (k == "truekeys_told") {
             trueKeysTold = parseBool(v, false);
+        } else if (k == "surveys") {
+            surveys = parseBool(v, false);
         } else if (k == "collect_sound") {
             collectSound = parseBool(v, true);
         } else if (k == "auto_sync") {
@@ -485,6 +489,7 @@ bool Config::save(const std::filesystem::path& iniPath) const {
     f << "setup_done=" << (setupDone ? 1 : 0) << "\n";
     f << "minimap_asked=" << (minimapAsked ? 1 : 0) << "\n";
     if (trueKeysTold) f << "truekeys_told=1\n";
+    f << "surveys=" << (surveys ? 1 : 0) << "\n";
     f << "collect_sound=" << (collectSound ? 1 : 0) << "\n";
     f << "auto_sync=" << (autoSync ? 1 : 0) << "\n\n";
 

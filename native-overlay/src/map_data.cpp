@@ -817,6 +817,21 @@ std::string MapDataStore::nearestUncollectedKey(const std::vector<std::string>& 
     return best;
 }
 
+MarkerRef MapDataStore::nearestMarker(MapSource source, double wx, double wy, double maxDist) const {
+    MarkerRef best;
+    double bestDist = maxDist;
+    for (const Dataset* ds : {&gamersky, &mapgenie}) {
+        if (source != MapSource::Both && source != ds->source) continue;
+        for (int i = 0; i < static_cast<int>(ds->markers.size()); ++i) {
+            const double dist = std::hypot(ds->markers[i].wx - wx, ds->markers[i].wy - wy);
+            if (dist > bestDist) continue;
+            bestDist = dist;
+            best = MarkerRef{ds->source, i};
+        }
+    }
+    return best;
+}
+
 std::string MapDataStore::nearestUncollectedKeyAlong(const std::vector<std::string>& keys,
                                                      const std::vector<std::pair<double, double>>& path,
                                                      double maxDist, double* outDist) {

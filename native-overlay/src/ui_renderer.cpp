@@ -1380,7 +1380,7 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
             wchar_t vbuf[64];
             if (const int a = row.settingId - SET_KEY_0; a >= 0 && a < kKeyActions) {
                 const char* names[] = {"ui.key_menu", "ui.key_overlay", "ui.key_collect", "ui.key_teleport", "ui.key_source",
-                                       "ui.key_route"};
+                                       "ui.key_route", "ui.key_photo"};
                 static_assert(std::size(names) == kKeyActions, "a name for each key");
                 const auto action = static_cast<KeyAction>(a);
                 name = tr(st, names[a]);
@@ -1478,6 +1478,9 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
                 case SET_SETUP_GUIDE:
                     name = tr(st, "ui.setup_guide");
                     on = false; val = tr(st, "ui.open"); break;
+                case SET_SURVEYS:
+                    name = tr(st, "ui.surveys");
+                    on = st.cfg.surveys; val = on ? tr(st, "ui.on_2") : tr(st, "ui.off"); break;
                 case SET_COLLECT_SOUND:
                     name = tr(st, "ui.collect_sound");
                     on = st.cfg.collectSound; val = on ? tr(st, "ui.on_2") : tr(st, "ui.off"); break;

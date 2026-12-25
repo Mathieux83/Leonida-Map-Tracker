@@ -5034,7 +5034,23 @@ int main(int argc, char** argv) {
         CHECK(settings() == atFirst);
         st.settingsOpen.fill(true);
         draw();
-        CHECK(settings() == 37);  // none lost (the Route key: 32, the controller menu: 33, the search circle: 34, the districts: 35, the copies: 36, the resync: 37)
+        CHECK(settings() == 39);  // none lost (the Route key: 32, the controller menu: 33, the search circle: 34, the districts: 35, the copies: 36, the resync: 37, the surveys and their key: 39)
+        {
+            const auto row = std::find_if(st.menuRows.begin(), st.menuRows.end(),
+                [](const auto& r) { return r.kind == lmap::MenuListRow::Kind::SettingItem && r.settingId == lmap::SET_SURVEYS; });
+            CHECK(row != st.menuRows.end() && !st.cfg.surveys);
+            const float scroll = st.listScroll;
+            const float at = (row - st.menuRows.begin()) * 31.0f + 15.0f;
+            st.listScroll = std::max(0.0f, at - 100.0f);  // in view
+            draw();
+            click(st.listRect.left + 60.0f, st.listRect.top + at - st.listScroll);
+            CHECK(st.cfg.surveys);
+            saveShot(d2dCtx.Get(), rt.Get(), "releves-reglage");
+            click(st.listRect.left + 60.0f, st.listRect.top + at - st.listScroll);
+            CHECK(!st.cfg.surveys);
+            st.listScroll = scroll;
+            draw();
+        }
         {
             // The search circle in the settings: a click goes to the next size
             const auto row = std::find_if(st.menuRows.begin(), st.menuRows.end(),
@@ -5097,7 +5113,7 @@ int main(int argc, char** argv) {
             std::ofstream(dir / "backups" / "progress-20261219.json") << "{";
             recount();
             CHECK(counted() == 40);
-            CHECK(clickRow(lmap::SET_RESTORE) && st.restoreOpen && st.progressCopies.size() == 4 && settings() == 42);  // and the note
+            CHECK(clickRow(lmap::SET_RESTORE) && st.restoreOpen && st.progressCopies.size() == 4 && settings() == 44);  // and the note
             CHECK(clickRow(lmap::SET_RESTORE_NOTE) && st.restoreOpen);
             const int C0 = lmap::SET_RESTORE_COPY_0;
             CHECK(clickRow(C0) && st.restoreArmed < 0 && clickRow(C0 + 3) && st.restoreArmed < 0);  // the same as now, unreadable
@@ -5136,11 +5152,11 @@ int main(int argc, char** argv) {
             st.animTime += 1.0;
             CHECK(clickRow(C0) && counted() == 33);
             // Closed with the menu, or by its own line
-            CHECK(clickRow(lmap::SET_RESTORE) && !st.restoreOpen && settings() == 37);
+            CHECK(clickRow(lmap::SET_RESTORE) && !st.restoreOpen && settings() == 39);
             CHECK(clickRow(lmap::SET_RESTORE) && st.restoreOpen);
             st.leavePresetEditing();
             draw();
-            CHECK(!st.restoreOpen && settings() == 37);
+            CHECK(!st.restoreOpen && settings() == 39);
             {
                 // Resync to the loaded save (#26): asked at the first click, sent to the game's side at the second
                 CHECK(clickRow(lmap::SET_RESYNC) && st.resyncArmed && !st.resyncWaiting);

@@ -160,6 +160,7 @@ private:
     KeyPress m_prevCollectKey;
     KeyPress m_prevTeleportKey;
     KeyPress m_prevRouteKey;
+    KeyPress m_prevPhotoKey;
     KeyPress m_prevSyncMinusKey;
     KeyPress m_prevSyncPlusKey;
     KeyWays m_waysMenu;

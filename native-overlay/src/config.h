@@ -24,7 +24,7 @@ enum class MinimapSize { Normal, Large };
 // Who draws on the minimap: the game's blips (minimap_blips), the mod's own icons, or nobody
 enum class MinimapMode : int { Game, Mod, Off };
 
-enum class KeyAction : int { Menu, Overlay, Collect, Teleport, Source, Route, Count };
+enum class KeyAction : int { Menu, Overlay, Collect, Teleport, Source, Route, Photo, Count };
 constexpr int kKeyActions = static_cast<int>(KeyAction::Count);
 
 struct Config {
@@ -34,12 +34,14 @@ struct Config {
     UINT quickTeleportKey = 'G';     // Teleport to hovered marker (on native map)
     UINT quickSourceKey   = VK_TAB;  // Next marker source (on native map)
     UINT routeKey         = 'U';     // Route: to the hovered marker on the map, else to the nearest one left
+    UINT photoKey         = 0;       // Surveys: a picture and the position, while playing; none by default
     std::string menuKeyName          = "N";
     std::string overlayToggleKeyName = "O";
     std::string quickCollectKeyName  = "C";
     std::string quickTeleportKeyName = "G";
     std::string quickSourceKeyName   = "TAB";
     std::string routeKeyName         = "U";
+    std::string photoKeyName         = "none";
     bool routeNext = true;  // the marker routed to is found: a route to the nearest one left of its category
     int routeSlot = 2;      // the mod's own route in this GPS slot of the game, under VISE 0.9.8+ (gps_route.h); 0: the player's destination
     int tourLength = 10;    // stops of a tour (Shift + Route key), 5 to 20
@@ -125,6 +127,7 @@ struct Config {
     int minimapTurnDelayMs = 0;      // and for its turn, which the game shows sooner (-100..150, Shift+'[' / ']')
     int syncDelayMs        = 40;     // Pipeline latency compensation in ms (-50..150, live-tunable via '[' / ']')
     bool collectSound      = true;   // sound when the game sync ticks a marker while playing
+    bool surveys           = false;  // a picture and the position of each object taken, kept on this computer (survey_desk.h)
     bool autoSync          = false;  // delay worked out from the game's frame time instead of syncDelayMs
     int updateCheck        = -1;     // look for a newer version at each start: 1 yes, 0 no, -1 never asked
     bool setupDone         = true;   // false: new installation, the setup guide opens by itself

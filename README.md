@@ -289,6 +289,7 @@ Tout se règle dans le menu (`N`, onglet Réglages). Les réglages sont enregist
 | Suivi de collecte sur la carte | `show_tracker` | `1` / `0` |
 | Synchronisation avec le jeu | `game_sync` | `1` (par défaut) / `0` |
 | Son quand un point est collecté | `collect_sound` | `1` (par défaut) / `0` |
+| Relevés (photo et position des objets ramassés, sur votre PC) | `surveys`, `photo_key` | `0` (par défaut) / `1` ; touche `none` par défaut |
 | Prévenir des nouvelles versions | `update_check` | `1` / `0` (par défaut : non, tant que vous n'avez pas accepté) |
 | Mini-carte | `minimap_mode` | `game` (repères du jeu, par défaut), `mod` (icônes du mod), `off` |
 | Repères sur la mini-carte | `minimap_blips` | `0` (par défaut), `5`, `10`, `20` |

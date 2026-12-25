@@ -552,6 +552,7 @@ void OverlayWindow::threadMain() {
     learnedItems.load(m_state.baseDir / "learned_items.txt");
     vh::log("Game sync: %zu known items, %zu learnt by position, %s", gameItems.items().size(),
             learnedItems.size(), m_state.cfg.gameSync ? "enabled" : "disabled in settings");
+    if (hasGameItems) m_surveys.init(gameItems);
     std::vector<uint32_t> foundHashes;
     std::vector<std::string> foundKeys;
     GameSyncResolver gameSyncResolver;
@@ -751,6 +752,8 @@ void OverlayWindow::threadMain() {
                             vh::log("Game sync: %08X (%s) found, %zu marker(s) from its learnt id or a complete pool (%s)",
                                     at.hash, item->progressKey.c_str(), known.size(), known.front().c_str());
                             positionMarked += m_state.data.markCollectedKeys(known);
+                            const std::string* learnt = learnedItems.find(at.hash);
+                            if (learnt) m_surveys.matched(at.hash, *learnt, true);
                             continue;
                         }
                     }
@@ -770,6 +773,7 @@ void OverlayWindow::threadMain() {
                     if (isPoolKind(item->kind) && dist <= kLearnMaxDist && learnedItems.add(at.hash, key)) {
                         vh::log("Game sync: %08X -> %s learnt (learned_items.txt)", at.hash, key.c_str());
                     }
+                    m_surveys.matched(at.hash, key, false);
                     // Marked one at a time so that two pickups in a row cannot take the same marker.
                     foundKeys.push_back(key);
                     positionMarked += m_state.data.markCollectedKeys({key});
@@ -783,6 +787,8 @@ void OverlayWindow::threadMain() {
                 }
             }
         }
+
+        if (m_bridge) m_surveys.tick(m_state, *m_bridge, m_bridge->readTelemetry(), gameItems, m_gameHwnd);
 
         // Resync to the loaded save (#26): the game's whole answer is in. What it finds is ticked as at a
         // start, what it was asked about and does not find is unticked; the rest is left as it is.
@@ -1168,6 +1174,7 @@ void OverlayWindow::threadMain() {
     }
 
     m_state.data.retryProgressSave();
+    m_surveys.stop();
     if (shortWait) CloseHandle(shortWait);
     PlaySoundW(nullptr, nullptr, 0);
     if (m_state.menuOpen) setMenuMode(false);

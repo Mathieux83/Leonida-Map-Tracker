@@ -107,6 +107,7 @@ enum ButtonId : int {
     SET_MINIMAP_BLIPS = 58,
     SET_AUTO_SYNC = 59,
     SET_COLLECT_SOUND = 60,
+    SET_SURVEYS = 79,         // a picture and the position of each object taken (survey_desk.h)
     SET_UPDATE_CHECK = 61,
     SET_SETUP_GUIDE = 62,
     SET_PAD_MENU = 69,      // the controller menu while playing, and its shortcut
@@ -292,6 +293,7 @@ struct OverlayAppState {
     // Search state
     std::wstring searchW;
     bool searchFocused = false;
+    bool photoAsked = false;  // the photo key was pressed while playing (survey_desk.h)
     bool searchDirty = false;
     std::vector<MarkerRef> searchResults;
 
@@ -623,8 +625,8 @@ struct OverlayAppState {
                 {SET_KEY_0 + static_cast<int>(KeyAction::Menu), SET_KEY_0 + static_cast<int>(KeyAction::Collect),
                  SET_KEY_0 + static_cast<int>(KeyAction::Teleport), SET_KEY_0 + static_cast<int>(KeyAction::Overlay),
                  SET_KEY_0 + static_cast<int>(KeyAction::Source), SET_KEY_0 + static_cast<int>(KeyAction::Route),
-                 SET_PAD_MENU, SET_KEYS_RESET},
-                {SET_GAME_SYNC, SET_COLLECT_SOUND, SET_RESTORE, SET_RESYNC},
+                 SET_KEY_0 + static_cast<int>(KeyAction::Photo), SET_PAD_MENU, SET_KEYS_RESET},
+                {SET_GAME_SYNC, SET_COLLECT_SOUND, SET_SURVEYS, SET_RESTORE, SET_RESYNC},
                 {SET_AUTO_SYNC, SET_SYNC_DELAY_PLUS, SET_OFFSET_X_PLUS, SET_OFFSET_Y_PLUS, SET_OFFSET_RESET,
                  SET_UPDATE_CHECK, SET_SETUP_GUIDE},
             };

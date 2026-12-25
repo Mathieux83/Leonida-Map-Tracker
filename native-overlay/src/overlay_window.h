@@ -15,6 +15,7 @@
 #include "redraw_gate.h"
 #include "shared_state.h"
 #include "single_instance.h"
+#include "survey_desk.h"
 #include "tile_manager.h"
 #include "ui_renderer.h"
 
@@ -104,6 +105,7 @@ private:
     InputController m_input;
     RedrawGate m_redraw;
     SingleInstance m_instance;
+    SurveyDesk m_surveys;
 
     std::atomic<bool> m_running{false};
     std::atomic<bool> m_cleanupDone{true};
