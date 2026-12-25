@@ -2,7 +2,7 @@
 
 Le numéro apparaît dans `mods\ViceHook.log` à la ligne `Initializing LeonidaNativeMap v…`. Jusqu'à la `1.0.0-fr.14`, il reprenait celui du projet d'origine suivi de `-fr.N` ; depuis, les versions sont numérotées `1.1`, `1.2`, `1.3`…
 
-## Prochaine version
+## 1.41 — 25 décembre 2026
 
 - **Recaler sur la sauvegarde chargée** (#26). Nouveau bouton dans les réglages, à côté de la synchronisation : le mod relit ce que le jeu sait de la sauvegarde chargée et décoche ce qu'elle n'a pas trouvé. Utile quand on recommence une partie ou qu'on charge une sauvegarde plus ancienne. Les kits d'armes et ce que le jeu ne donne que par un nombre (véhicules remarquables, distributeurs) ne sont jamais décochés. L'état d'avant reste dans « Restaurer ma progression ».
 - **Véhicules remarquables : deux ou trois scannés coup sur coup.** Le compteur du jeu peut monter de deux ou trois d'un seul coup ; le mod prenait ce saut pour un changement de sauvegarde et ne cochait rien. Il coche maintenant autant de véhicules remarquables non trouvés qu'il en manque, les plus proches de vous et de votre trajet de la dernière minute. Au-delà de trois d'un coup, il ne coche toujours rien. Le journal dit aussi ce qu'il a compris (`2 more`, ou `taken for another save`).

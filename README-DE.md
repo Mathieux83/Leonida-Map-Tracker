@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <sub>Stand: Version 1.40 · Spiel-Build <code>1794606036</code> · VODKA + ViceHook oder VISE · Mod von <b>Dimouch-Mod</b><br>
+  <sub>Stand: Version 1.41 · Spiel-Build <code>1794606036</code> · VODKA + ViceHook oder VISE · Mod von <b>Dimouch-Mod</b><br>
   Inoffizielle Weiterentwicklung von LeonidaInteractiveMap 1.0.0 (<a href="#lizenzen-und-dank">Dank</a>)</sub>
 </p>
 
@@ -40,6 +40,7 @@ Ein `.asi`-Plugin, das Sammelobjekte und interessante Orte **auf der Karte des S
 - 💯 **Reiter „100%“:** Was das Spiel zählt, Zeile für Zeile, und was dir noch fehlt.
 - 🏙️ **Fortschritt nach Viertel:** 29 Viertel, wie weit jedes ist, und eine Tour zu dem, was dort noch fehlt.
 - ↩️ **Fortschritt wiederherstellen:** jeden Spieltag eine Kopie, in den Einstellungen mit zwei Klicks zurückgeholt.
+- 🔁 **Mit geladenem Spielstand abgleichen:** Neues Spiel oder älterer Spielstand? Ein Knopf in den Einstellungen entfernt die Häkchen, die dieser Spielstand nicht hat.
 - 📍 **Minimap:** Die nächsten fehlenden Objekte, mit den Symbolen des Spiels oder der Mod. Das schaltest du im Menü ein.
 - 🔎 **Filter, Suche, eigene Vorlagen** und Teleport, alles im Menü im Spiel.
 - 🧭 **Route und Tour:** das GPS des Spiels zum nächsten Objekt, oder eine Tour durch die 10 nächsten, ein Halt nach dem anderen.
@@ -77,7 +78,7 @@ Getestet ist die Mod mit ViceHook 0.10.0 und 0.3.3.
 <summary><b>Aktualisieren, prüfen, entfernen, VISE</b></summary>
 
 - **Mit VISE** (empfohlen): Kopiere dieselben Dateien in den Ordner `plugins` statt `mods`. Das Protokoll ist dann `vise.log` neben `vodka.exe`; die Zeilen der Mod beginnen mit `[ViceHook] [LeonidaMap]`. Getestet mit VISE 0.9.1.
-- **Prüfen, ob es läuft:** In `mods\ViceHook.log` steht eine Zeile `Initializing LeonidaNativeMap v1.40`.
+- **Prüfen, ob es läuft:** In `mods\ViceHook.log` steht eine Zeile `Initializing LeonidaNativeMap v1.41`.
 - **Aktualisieren:** Beende das Spiel und ersetze `LeonidaNativeMap.asi` sowie die Ordner `data` und `icons`. Behalte `LeonidaNativeMap.ini`, `filters.txt`, `presets.txt`, `progress.json` und `learned_items.txt`. Darin stecken deine Einstellungen, Filter, Vorlagen, dein Fortschritt und die gelernten Zuordnungen.
 - **Nur eine Karten-Mod auf einmal:** Entferne `LeonidaMap.asi` (die ursprüngliche Ausgabe) und ältere Kopien dieser Mod unter anderem Namen. Sie würden sonst mitgeladen.
 - **Dein Fortschritt** liegt in `LeonidaMap\progress.json`, daneben eine Sicherung (`progress.json.bak`). Um bei null zu beginnen, beende das Spiel und lösche beide.
