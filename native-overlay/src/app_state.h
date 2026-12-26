@@ -12,6 +12,8 @@
 #include "delay_keys.h"
 #include "game_progress.h"
 #include "map_data.h"
+#include "survey_index.h"
+#include "text_box.h"
 #include "minimap_cam.h"
 #include "native_map_cam.h"
 #include "pad_menu.h"
@@ -87,6 +89,18 @@ enum ButtonId : int {
     BTN_DETAIL_ALIGN_PLAYER = 33,
     BTN_DETAIL_ROUTE = 34,
     BTN_DETAIL_TOUR = 35,
+    // Its pictures, place and note (surveys, marker_edits.h)
+    BTN_PHOTO_PREV = 210,
+    BTN_PHOTO_NEXT = 211,
+    BTN_PHOTO_MAIN = 212,
+    BTN_PHOTO_DELETE = 213,  // twice
+    BTN_PLACE_HERE = 214,
+    BTN_PLACE_ORIGINAL = 215,
+    BTN_NOTE_EDIT = 216,
+    BTN_NOTE_SAVE = 217,
+    BTN_NOTE_CANCEL = 218,
+    BTN_NOTE_ORIGINAL = 219,
+    BTN_NOTE_BOX = 220,
     BTN_DETAIL_REVEAL = 36,  // the exact spot of a marker shown in a search circle
 
     // Settings items (clickable + keyboard adjustable)
@@ -111,6 +125,7 @@ enum ButtonId : int {
     SET_MINIMAP_BLIPS = 58,
     SET_AUTO_SYNC = 59,
     SET_COLLECT_SOUND = 60,
+    SET_SURVEYS = 79,         // a picture and the position of each object taken (survey_desk.h)
     SET_UPDATE_CHECK = 61,
     SET_SETUP_GUIDE = 62,
     SET_PAD_MENU = 69,      // the controller menu while playing, and its shortcut
@@ -124,6 +139,7 @@ enum ButtonId : int {
     SET_SEARCH_CIRCLE = 74,  // anti-spoiler: uncollected markers as a circle that holds them
     SET_RESTORE = 76,         // opens the list of the progress's copies
     SET_RESTORE_NOTE = 77,    // a line of text under them
+    SET_RESYNC = 78,          // unticks what the game does not say is found in the loaded save (#26)
     SET_RESTORE_COPY_0 = 190,  // one for each copy listed (kMaxCopies)
     SET_SHOW_DISTRICTS = 75,  // the districts' names and progress on the map
     SET_MINIMAP_SIZE = 67,  // the game's minimap size, for the mod's icons on it
@@ -161,6 +177,46 @@ struct OverlayAppState {
     Config cfg;
     Translations texts;  // interface texts of cfg.uiLanguage over the built-in English
     MapDataStore data;
+    MarkerEdits edits;    // what the player changed of the markers, over the data
+    SurveyIndex surveys;
+
+    // The pictures of the card shown
+    struct Card {
+        std::string key;
+        std::vector<std::string> photos;
+        int index = 0;
+        std::string deleteArmed;  // the picture the button was pressed for once
+    };
+    Card card;
+    std::unordered_set<std::string> badPhotos;  // gone or damaged: not shown again this session
+    std::string photoToDelete;  // asked by the card, done by SurveyDesk
+    void refreshCard(const Marker& m) {
+        if (card.key != m.progressKey) card = Card{m.progressKey, {}, 0, {}};
+        const MarkerEdit* e = edits.find(m.progressKey);
+        card.photos = surveys.photos(m.progressKey, e ? e->mainPhoto : std::string{});
+        std::erase_if(card.photos, [this](const std::string& p) { return badPhotos.count(p) != 0; });
+        card.index = std::clamp(card.index, 0, std::max(0, static_cast<int>(card.photos.size()) - 1));
+        if (card.photos.empty() || card.photos[static_cast<size_t>(card.index)] != card.deleteArmed) card.deleteArmed.clear();
+    }
+
+    // The note being written, on the card of the pinned marker
+    bool noteEditing = false;
+    bool noteLeaveAsked = false;
+    std::string noteKey;
+    std::wstring noteBefore;
+    TextBox note;
+    float noteScroll = 0.0f;
+    size_t noteAbove = 0, noteBelow = 0;  // the caret one shown line up and down, worked out as it is drawn
+    bool noteLines = false;               // those two are known
+    bool noteClicked = false;             // a click in the box, turned into a caret as it is drawn
+    float noteClickX = 0.0f, noteClickY = 0.0f;
+    std::unordered_map<std::string, std::wstring> noteDrafts;  // left by the menu closing, not by the player
+    void leaveNote(bool keepDraft) {
+        if (!noteEditing) return;
+        noteEditing = false;
+        if (keepDraft && note.text() != noteBefore) noteDrafts[noteKey] = note.text();
+        else noteDrafts.erase(noteKey);
+    }
 
     // Live native world map camera snapshot (updated at display refresh rate)
     NativeMapSnapshot nativeMap;
@@ -295,6 +351,7 @@ struct OverlayAppState {
     // Search state
     std::wstring searchW;
     bool searchFocused = false;
+    bool photoAsked = false;  // the photo key was pressed while playing (survey_desk.h)
     bool searchDirty = false;
     std::vector<MarkerRef> searchResults;
 
@@ -311,6 +368,12 @@ struct OverlayAppState {
     std::vector<ProgressCopy> progressCopies;
     int restoreArmed = -1;
     double restoreArmedAt = 0.0;  // on animTime
+
+    // Resync to the loaded save (#26): asked at the first click, done at the second; then the game is read
+    // again, which takes a few seconds (resyncWaiting until its answer comes).
+    bool resyncArmed = false;
+    double resyncArmedAt = 0.0;  // on animTime
+    bool resyncWaiting = false;
 
     void readProgressCopies() {
         progressCopies = ProgressStore::copies(data.progressPath);
@@ -334,7 +397,7 @@ struct OverlayAppState {
     }
 
     bool typingText() const {
-        return searchFocused || presetNaming || setupNaming || keyCapture >= 0 || animTime < keyQuietUntil;
+        return noteEditing || searchFocused || presetNaming || setupNaming || keyCapture >= 0 || animTime < keyQuietUntil;
     }
     void leavePresetEditing() {
         presetNaming = false;
@@ -389,6 +452,12 @@ struct OverlayAppState {
     }
 
     bool focusActive() const { return progressFocus >= 0 || data.districtFilter >= 0; }
+    // Whether the mod has something to show in its window. Over the map with the markers hidden (O), only the
+    // banner: without it the window goes, a see-through one over the game still has a cost (#30)
+    bool windowWanted() const {
+        const bool onMap = nativeMap.active && (cfg.overlayEnabled || cfg.showMapBanner || cfg.cursorProbe > 0);
+        return onMap || menuOpen || minimapSnap.active || cfg.showNearbyHud || toastTimer > 0.0 || padMenuOpen;
+    }
     bool hidingCollected() const { return cfg.hideCollected || focusActive(); }
 
     struct ProgressMarkers { int total = 0; int collected = 0; };
@@ -620,8 +689,8 @@ struct OverlayAppState {
                 {SET_KEY_0 + static_cast<int>(KeyAction::Menu), SET_KEY_0 + static_cast<int>(KeyAction::Collect),
                  SET_KEY_0 + static_cast<int>(KeyAction::Teleport), SET_KEY_0 + static_cast<int>(KeyAction::Overlay),
                  SET_KEY_0 + static_cast<int>(KeyAction::Source), SET_KEY_0 + static_cast<int>(KeyAction::Route),
-                 SET_PAD_MENU, SET_KEYS_RESET},
-                {SET_GAME_SYNC, SET_COLLECT_SOUND, SET_RESTORE},
+                 SET_KEY_0 + static_cast<int>(KeyAction::Photo), SET_PAD_MENU, SET_KEYS_RESET},
+                {SET_GAME_SYNC, SET_COLLECT_SOUND, SET_SURVEYS, SET_RESTORE, SET_RESYNC},
                 {SET_AUTO_SYNC, SET_SYNC_DELAY_PLUS, SET_OFFSET_X_PLUS, SET_OFFSET_Y_PLUS, SET_OFFSET_RESET,
                  SET_UPDATE_CHECK, SET_SETUP_GUIDE},
             };

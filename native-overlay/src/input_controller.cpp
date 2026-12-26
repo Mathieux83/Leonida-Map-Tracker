@@ -113,6 +113,12 @@ static bool keyOfAnAction(const Config& cfg, UINT vk) {
     return false;
 }
 
+// A change of the player's to a marker: shown, then written
+static void keepEdit(OverlayAppState& st, const std::string& key) {
+    st.data.applyEdit(key, st.edits.find(key));
+    if (!st.edits.save()) st.showToast(tr(st, "survey.failed"), 5.0);  // tried again by itself
+}
+
 void InputController::nudgeSyncDelay(OverlayAppState& st, int steps) {
     if (steps == 0) return;
     // From the delay in use: a manual step takes over from the automatic one without a jump
@@ -158,7 +164,8 @@ void InputController::teleportTo(OverlayAppState& st, SharedBridge& bridge, cons
         bridge.requestTeleport(wx, wy, MapDataStore::wideToUtf8(title),
                                MapDataStore::wideToUtf8(tr(st, "teleport.not_ready")),
                                MapDataStore::wideToUtf8(tr(st, "teleport.failed")),
-                               MapDataStore::wideToUtf8(tr(st, "teleport.done")));
+                               MapDataStore::wideToUtf8(tr(st, "teleport.done")),
+                               m->moved && !st.data.vague(*m) && st.cfg.offsetWx == 0.0 && st.cfg.offsetWy == 0.0, m->oz);
         st.showToast(std::wstring(tr(st, "input.teleporting_to")) + title, 2.5);
         if (st.menuOpen && m_onToggleMenu) m_onToggleMenu(false);
     }
@@ -566,6 +573,8 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
         return;
     }
     st.restoreArmed = -1;
+    const bool resyncAsked = st.resyncArmed;
+    st.resyncArmed = false;  // any other button gives up the resync
     if (del >= 0 && del < kPresets) {
         if (!confirmed) {
             st.presetDeleteArmed = del;
@@ -768,6 +777,103 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
         case BTN_DETAIL_REVEAL:
             revealMarker(st, bridge, tel, st.activeDetailMarker());
             break;
+        case BTN_PHOTO_PREV:
+        case BTN_PHOTO_NEXT:
+            if (const int count = static_cast<int>(st.card.photos.size()); count > 0) {
+                st.card.index = (st.card.index + (btnId == BTN_PHOTO_NEXT ? 1 : count - 1)) % count;
+            }
+            break;
+        case BTN_PHOTO_MAIN:
+            if (st.card.index < static_cast<int>(st.card.photos.size())) {
+                st.edits.edit(st.card.key).mainPhoto = st.card.photos[static_cast<size_t>(st.card.index)];
+                keepEdit(st, st.card.key);
+                st.card.index = 0;
+            }
+            break;
+        case BTN_PHOTO_DELETE:
+            if (st.card.index < static_cast<int>(st.card.photos.size())) {
+                const std::string& photo = st.card.photos[static_cast<size_t>(st.card.index)];
+                if (st.card.deleteArmed != photo) {
+                    st.card.deleteArmed = photo;
+                    break;
+                }
+                st.card.deleteArmed.clear();
+                st.photoToDelete = st.card.photos[static_cast<size_t>(st.card.index)];
+                st.badPhotos.insert(st.photoToDelete);
+                if (const MarkerEdit* e = st.edits.find(st.card.key); e && e->mainPhoto == st.photoToDelete) {
+                    st.edits.edit(st.card.key).mainPhoto.clear();
+                    keepEdit(st, st.card.key);
+                }
+            }
+            break;
+        case BTN_PLACE_HERE:
+        case BTN_PLACE_ORIGINAL: {
+            const Marker* m = st.data.getMarker(st.activeDetailMarker());
+            if (!m) break;
+            const std::string key = m->progressKey;
+            const SurveyRecord* r = st.surveys.best(*m);
+            if (btnId == BTN_PLACE_HERE && !r) break;
+            MarkerEdit& e = st.edits.edit(key);
+            e.hasPlace = e.byHand = btnId == BTN_PLACE_HERE;
+            e.original = !e.hasPlace;
+            const bool placed = e.hasPlace;
+            if (e.hasPlace) {
+                e.x = r->x;
+                e.y = r->y;
+                e.z = r->z;
+                e.survey = r->id;
+            }
+            keepEdit(st, key);
+            if (const MarkerRef ref = st.data.refOf(key); st.routeMarker == ref) routeTo(st, bridge, tel, ref, nullptr);  // the route follows
+            st.showToast(tr(st, placed ? "input.placed_here" : "input.placed_original"), 3.0);
+            break;
+        }
+        case BTN_NOTE_EDIT:
+            if (const Marker* m = st.data.getMarker(st.activeDetailMarker()); m && !st.data.vague(*m)) {
+                st.pinnedMarker = st.activeDetailMarker();
+                st.noteKey = m->progressKey;
+                TextBox shown;
+                shown.set(m->displayDescription());
+                st.noteBefore = shown.text();
+                const auto draft = st.noteDrafts.find(st.noteKey);
+                st.note.set(draft != st.noteDrafts.end() ? draft->second : st.noteBefore);
+                st.noteScroll = 0.0f;
+                st.noteLeaveAsked = st.noteLines = st.noteClicked = false;
+                st.noteEditing = true;
+                st.searchFocused = false;
+            }
+            break;
+        case BTN_NOTE_SAVE:
+        case BTN_NOTE_ORIGINAL: {
+            if (!st.noteEditing) break;
+            const std::string key = st.noteKey;
+            const Marker* m = st.data.getMarker(st.data.refOf(key));
+            if (!m) break;
+            TextBox guide;
+            guide.set(m->guideText());
+            std::wstring text = st.note.text();
+            while (!text.empty() && (text.back() == L' ' || text.back() == L'\n')) text.pop_back();
+            MarkerEdit& e = st.edits.edit(key);
+            if (btnId == BTN_NOTE_ORIGINAL || text.empty() || text == guide.text()) {
+                e.note.clear();
+                e.noteLanguage.clear();
+                e.noteDate.clear();
+            } else {
+                e.note = MapDataStore::wideToUtf8(text);
+                e.noteLanguage = st.cfg.uiLanguage;
+                e.noteDate = ProgressStore::today();
+            }
+            const bool own = !e.note.empty();
+            st.leaveNote(false);
+            keepEdit(st, key);
+            st.detailScroll = 0.0f;
+            st.searchDirty = true;
+            st.showToast(tr(st, own ? "input.note_saved" : "input.note_original"), 3.0);
+            break;
+        }
+        case BTN_NOTE_CANCEL:
+            st.leaveNote(false);
+            break;
         case BTN_DETAIL_UNPIN:
             st.pinnedMarker = {};
             break;
@@ -836,6 +942,24 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
             st.saveConfig();
             st.showToast(tr(st, "input.keys_reset"));
             break;
+        case SET_RESYNC:
+            if (st.resyncWaiting) break;
+            if (!st.cfg.gameSync) {
+                st.showToast(tr(st, "input.resync_off"), 4.0);
+                break;
+            }
+            if (!resyncAsked) {
+                st.resyncArmed = true;
+                st.resyncArmedAt = st.animTime;
+                break;
+            }
+            if (st.animTime - st.resyncArmedAt < OverlayAppState::kRestoreWaitSec) {
+                st.resyncArmed = true;  // the second click of a double one does not count
+                break;
+            }
+            st.resyncWaiting = true;
+            bridge.resyncRequested.store(true, std::memory_order_release);
+            break;
         case SET_RESTORE:
             st.restoreOpen = !st.restoreOpen;
             if (!st.restoreOpen) break;
@@ -864,6 +988,11 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
             break;
         case BTN_OPEN_RELEASE_PAGE:  // the player's browser, on the mod's own page
             ShellExecuteW(nullptr, L"open", kReleasePage, nullptr, nullptr, SW_SHOWNORMAL);
+            break;
+        case SET_SURVEYS:
+            st.cfg.surveys = !st.cfg.surveys;
+            if (st.cfg.surveys) st.showToast(tr(st, "survey.on"), 6.0);
+            st.saveConfig();
             break;
         case SET_COLLECT_SOUND:
             st.cfg.collectSound = !st.cfg.collectSound;
@@ -919,7 +1048,7 @@ void InputController::executeButton(OverlayAppState& st, SharedBridge& bridge, c
         case SET_MINIMAP_MODE:
             st.cfg.minimapMode = static_cast<MinimapMode>((static_cast<int>(st.cfg.minimapMode) + (dir >= 0 ? 1 : 2)) % 3);
             st.saveConfig();
-            if (st.cfg.minimapMode == MinimapMode::Mod) st.showToast(tr(st, "input.minimap_mod_experimental"), 5.0);
+            if (st.cfg.minimapMode == MinimapMode::Mod) st.showToast(tr(st, minimapModNote()), 5.0);
             break;
         case SET_SHOW_DISTRICTS:
             st.cfg.showDistricts = !st.cfg.showDistricts;
@@ -1004,6 +1133,7 @@ void InputController::activateMenuRow(OverlayAppState& st, SharedBridge& bridge,
     const auto row = st.menuRows[rowIdx];
 
     if (row.kind != MenuListRow::Kind::SettingItem) st.restoreArmed = -1;
+    if (row.kind != MenuListRow::Kind::SettingItem) st.resyncArmed = false;
     if (row.kind == MenuListRow::Kind::Section) {
         st.settingsOpen[row.groupIdx] = !st.settingsOpen[row.groupIdx];
         st.keyCapture = -1;
@@ -1229,7 +1359,7 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
 
         // The controller: a button held on the card's marker (issue 19)
         bool padThere = false;
-        const uint32_t buttons = m_mapPadReader.read(padThere);
+        const uint32_t buttons = m_mapPadReader.read(padThere, st.cfg.playstationHid);
         if (mouseMoved) st.mapPadInUse = false;
         else if (buttons != 0 || m_padSelector) st.mapPadInUse = true;
         const MapPadAction act = m_mapPadHold.update(buttons, st.cfg.mapPadCollect, st.cfg.mapPadTeleport,
@@ -1277,6 +1407,7 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
         if (keyEdge(st.cfg.routeKey, m_prevRouteKey) && m_waysRoute.take(KeyWays::Own, st.animTime)) {
             performRoute(st, bridge, tel, (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0);
         }
+        if (keyEdge(st.cfg.photoKey, m_prevPhotoKey) && !st.nativeMap.active) st.photoAsked = true;
         const DelayKeys delay = delayKeys();
         const UINT delayMinus = keyOfAnAction(st.cfg, delay.minus) ? 0 : delay.minus;
         const UINT delayPlus = keyOfAnAction(st.cfg, delay.plus) ? 0 : delay.plus;
@@ -1287,7 +1418,7 @@ void InputController::updateFrame(OverlayAppState& st, SharedBridge& bridge, con
             nudgeSyncDelay(st, +1);
         }
     } else {
-        for (KeyPress* key : {&m_prevMenuKey, &m_prevOverlayKey, &m_prevCollectKey, &m_prevTeleportKey, &m_prevRouteKey,
+        for (KeyPress* key : {&m_prevMenuKey, &m_prevOverlayKey, &m_prevCollectKey, &m_prevTeleportKey, &m_prevRouteKey, &m_prevPhotoKey,
                               &m_prevSyncMinusKey, &m_prevSyncPlusKey}) key->ignoreHeld();
     }
 }
@@ -1351,6 +1482,24 @@ void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, c
     st.mouseY = y;
     st.searchFocused = false;
     st.keyCapture = -1;
+    if (st.noteEditing) {  // nothing else before the note is saved or given up
+        for (const auto& btn : st.buttons) {
+            if (btn.id < BTN_NOTE_SAVE || btn.id > BTN_NOTE_BOX || !ptInRect(btn.rect, x, y)) continue;
+            if (btn.id == BTN_NOTE_BOX) {
+                st.noteClicked = true;
+                st.noteClickX = x;
+                st.noteClickY = y;
+            } else {
+                executeButton(st, bridge, tel, btn.id, +1);
+            }
+            return;
+        }
+        st.showToast(tr(st, "input.note_first"), 3.0);
+        return;
+    }
+    bool onDelete = false;
+    for (const auto& btn : st.buttons) onDelete |= btn.id == BTN_PHOTO_DELETE && ptInRect(btn.rect, x, y);
+    if (!onDelete) st.card.deleteArmed.clear();
 
     for (const auto& btn : st.buttons) {
         if (ptInRect(btn.rect, x, y)) {
@@ -1364,6 +1513,7 @@ void InputController::onLButtonDown(OverlayAppState& st, SharedBridge& bridge, c
 
     st.presetDeleteArmed = -1;
     if (!ptInRect(st.listRect, x, y)) st.restoreArmed = -1;
+    if (!ptInRect(st.listRect, x, y)) st.resyncArmed = false;
 
     if (st.trackerRect.right > st.trackerRect.left && ptInRect(st.trackerRect, x, y) &&
         !ptInRect(st.menuRect, x, y)) {
@@ -1450,6 +1600,10 @@ void InputController::onKeyDown(OverlayAppState& st, SharedBridge& bridge, const
         else if (vk == VK_UP) moveSetupChoice(st, -1);
         return;
     }
+    if (st.noteEditing) {
+        onNoteKey(st, vk);
+        return;
+    }
     if (st.presetNaming) {  // every key belongs to the name, the menu key included
         if (vk == VK_ESCAPE) st.leavePresetEditing();
         else if (vk == VK_RETURN) saveNamedPreset(st);
@@ -1528,10 +1682,53 @@ void InputController::onKeyDown(OverlayAppState& st, SharedBridge& bridge, const
     }
 }
 
+void InputController::onNoteKey(OverlayAppState& st, WPARAM vk) {
+    TextBox& t = st.note;
+    const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0 && (GetKeyState(VK_MENU) & 0x8000) == 0;  // AltGr is both
+    if (vk == VK_ESCAPE) {
+        if (t.text() != st.noteBefore && !std::exchange(st.noteLeaveAsked, true)) {
+            st.showToast(tr(st, "input.note_leave"), 4.0);
+            return;
+        }
+        st.leaveNote(false);
+        return;
+    }
+    if (vk != VK_CONTROL && vk != VK_SHIFT && vk != VK_MENU) st.noteLeaveAsked = false;
+    switch (vk) {
+        case VK_LEFT: t.left(); break;
+        case VK_RIGHT: t.right(); break;
+        case VK_HOME: t.home(); break;
+        case VK_END: t.end(); break;
+        case VK_UP: if (st.noteLines) t.caretAt(st.noteAbove); else t.up(); break;
+        case VK_DOWN: if (st.noteLines) t.caretAt(st.noteBelow); else t.down(); break;
+        case VK_BACK: t.backspace(); break;
+        case VK_DELETE: t.del(); break;
+        case VK_RETURN: t.insert(L"\n"); break;
+        case 'V':
+            if (ctrl && OpenClipboard(nullptr)) {
+                if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
+                    if (const wchar_t* text = static_cast<const wchar_t*>(GlobalLock(h))) {
+                        t.insert(text);
+                        GlobalUnlock(h);
+                    }
+                }
+                CloseClipboard();
+            }
+            break;
+        default: break;
+    }
+    st.noteLines = false;  // until drawn again
+}
+
 void InputController::onChar(OverlayAppState& st, wchar_t ch) {
     if (ch < 32 || ch == 127) return;
     if (st.setupOpen) {
         if (st.setupNaming && st.setupFilterName.size() < MapDataStore::kMaxPresetName) st.setupFilterName.push_back(ch);
+        return;
+    }
+    if (st.noteEditing) {
+        st.note.insert(std::wstring_view(&ch, 1));
+        st.noteLeaveAsked = false;
         return;
     }
     if (st.presetNaming) {

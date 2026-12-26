@@ -24,13 +24,21 @@ struct SetupPage {
     const char* text;
 };
 
-inline SetupPage setupPage(SetupStep step, bool viseFound = false) {
+// Whether this build can reach VISE, which puts the mod's icons on the game's blips: through vise_core.dll under
+// Windows, by message on PengVIn (vise_link.h, issue 28). Where it cannot, the texts must not advise VISE.
+inline constexpr bool kViseReachable = true;
+// The note shown when the mod's own icons are chosen for the minimap.
+inline const char* minimapModNote(bool viseReachable = kViseReachable) {
+    return viseReachable ? "input.minimap_mod_experimental" : "input.minimap_mod_experimental_no_vise";
+}
+
+inline SetupPage setupPage(SetupStep step, bool viseFound = false, bool viseReachable = kViseReachable) {
     switch (step) {
         case SetupStep::Language: return {"setup.language.title", "setup.language.text"};
         case SetupStep::Markers: return {"setup.markers.title", "setup.markers.text"};
         case SetupStep::Filter: return {"setup.filter.title", "setup.filter.text"};
         case SetupStep::Style: return {"setup.style.title", "setup.style.text"};
-        case SetupStep::Minimap: return {"setup.minimap.title", viseFound ? "setup.minimap.text_vise" : "setup.minimap.text"};
+        case SetupStep::Minimap: return {"setup.minimap.title", viseFound ? "setup.minimap.text_vise" : viseReachable ? "setup.minimap.text" : "setup.minimap.text_no_vise"};
         case SetupStep::MinimapSize: return {"setup.minimap_size.title", "setup.minimap_size.text"};
         case SetupStep::MinimapBlips: return {"setup.minimap_blips.title", "setup.minimap_blips.text"};
         case SetupStep::Sync: return {"setup.sync.title", "setup.sync.text"};

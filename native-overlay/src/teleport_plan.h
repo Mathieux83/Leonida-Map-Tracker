@@ -72,6 +72,14 @@ inline bool teleportSankUnderGround(const TeleportFloor& f, float playerZ) {
     return f.hasGround && f.groundZ < 1200.0f && f.groundZ > playerZ + 1.0f;
 }
 
+// A place where the player stood before (a survey): on the floor just under it, which may be a roof or a room, not
+// the lowest ground. False: no floor there (not loaded, or the game changed), the usual way then.
+inline bool teleportKnownZ(bool hasFloor, float floorZ, float knownZ, float& outZ) {
+    if (!hasFloor || floorZ > knownZ + 0.5f || floorZ < knownZ - 3.0f) return false;
+    outZ = floorZ + 1.2f;
+    return true;
+}
+
 // Where to put the player: on the ground, or at the surface when the ground is under water. Out at
 // sea the game gives no ground at all: the water is enough then, once the ground had its chance
 // (waterAlone), as a ground still loading must not be mistaken for the sea. False: nowhere to land.

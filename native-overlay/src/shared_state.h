@@ -1,10 +1,12 @@
 #pragma once
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 #include "game_progress.h"
 #include "game_sync.h"
@@ -19,6 +21,7 @@ struct PlayerTelemetry {
     double wz = 0.0;
     float pedHeadingRad = 0.0f;
     float camHeadingRad = 0.0f;
+    float speedMs = 0.0f;
     bool inVehicle = false;
     bool screenFadedOut = false;
     bool idleCam = false;  // the game's idle camera: its HUD, minimap included, is hidden
@@ -29,6 +32,15 @@ struct PlayerTelemetry {
     double waypointWx = 0.0;
     double waypointWy = 0.0;
     uint64_t tickCount = 0;
+};
+
+// Surveys: an object just taken, seen from its category's count (pickup_watch.h)
+struct Pickup {
+    uint32_t serial = 0;
+    uint32_t category = 0;
+    uint32_t hash = 0;  // 0: not known yet
+    PlayerTelemetry at;
+    uint64_t atMs = 0;
 };
 
 // A route: the game's own destination put on a marker (HUD::_SET_NEW_WAYPOINT_AT_COORD), or taken off.
@@ -43,6 +55,8 @@ struct TeleportRequest {
     bool pending = false;
     double wx = 0.0;
     double wy = 0.0;
+    bool hasZ = false;  // the height a player stood at there (surveys)
+    float z = 0.0f;
     std::string label;
     // Texts of the player's language (UTF-8), chosen by the overlay thread for the script thread
     std::string notReadyText;
@@ -112,10 +126,40 @@ struct SharedBridge {
     };
     std::vector<FoundAt> foundAt;
 
+    // Surveys: the script thread tells a pickup at once, then its object's id as soon as the game gives it
+    std::atomic<bool> surveysOn{false};  // set by the overlay
+    std::mutex pickupMtx;
+    std::vector<Pickup> pickupsSeen;
+    std::vector<std::pair<uint32_t, uint32_t>> pickupsResolved;  // serial, id
+    int pickupsCancelled = 0;  // 1: those of the last seconds, 2: all those still waiting
+    void pushPickup(const Pickup& p) {
+        std::lock_guard<std::mutex> lk(pickupMtx);
+        pickupsSeen.push_back(p);
+    }
+    void resolvePickup(uint32_t serial, uint32_t hash) {
+        std::lock_guard<std::mutex> lk(pickupMtx);
+        pickupsResolved.emplace_back(serial, hash);
+    }
+    // A save loads, or (all) another one was noticed after the fact: the last ones may not be pickups at all
+    void cancelPickups(bool all) {
+        std::lock_guard<std::mutex> lk(pickupMtx);
+        pickupsSeen.clear();
+        pickupsResolved.clear();
+        pickupsCancelled = std::max(pickupsCancelled, all ? 2 : 1);
+    }
+    // 1 or 2: those taken before are to be dropped, see pickupsCancelled
+    int takePickups(std::vector<Pickup>& seen, std::vector<std::pair<uint32_t, uint32_t>>& resolved) {
+        std::lock_guard<std::mutex> lk(pickupMtx);
+        seen = std::exchange(pickupsSeen, {});
+        resolved = std::exchange(pickupsResolved, {});
+        return std::exchange(pickupsCancelled, 0);
+    }
+
     // Minimap blips: the overlay thread publishes the nearest uncollected
     // markers, the script thread keeps one game blip on each.
     struct MinimapTarget {
-        uint64_t id = 0;
+        uint64_t markerId = 0;  // the collectible, regardless of theme and search circle
+        uint64_t id = 0;        // its current appearance
         double wx = 0.0;
         double wy = 0.0;
         uint32_t style = 0;   // style hash, 0: the default style
@@ -160,6 +204,30 @@ struct SharedBridge {
         foundAt.clear();
     }
 
+    // Resync to the loaded save (#26): asked by the overlay, answered by the script thread after one whole
+    // pass of questions to the game. ok false: no save running, or another one loaded meanwhile.
+    std::atomic<bool> resyncRequested{false};
+    struct ResyncAnswer {
+        bool ok = false;
+        std::vector<uint32_t> found;     // every id the game says is found
+        std::vector<uint32_t> notFound;  // asked, answered, not found (weapon kits and counters left out)
+    };
+    bool resyncReady = false;
+    ResyncAnswer resyncAnswer;
+    void pushResync(ResyncAnswer answer) {
+        std::lock_guard<std::mutex> lk(foundMtx);
+        resyncAnswer = std::move(answer);
+        resyncReady = true;
+    }
+    bool takeResync(ResyncAnswer& out) {
+        std::lock_guard<std::mutex> lk(foundMtx);
+        if (!resyncReady) return false;
+        resyncReady = false;
+        out = std::move(resyncAnswer);
+        resyncAnswer = ResyncAnswer{};
+        return true;
+    }
+
     void pushFound(uint32_t hash) {
         std::lock_guard<std::mutex> lk(foundMtx);
         foundHashes.push_back(hash);
@@ -197,11 +265,13 @@ struct SharedBridge {
 
     void requestTeleport(double wx, double wy, const std::string& label,
                          const std::string& notReadyText, const std::string& failedText,
-                         const std::string& doneFormat) {
+                         const std::string& doneFormat, bool hasZ = false, float z = 0.0f) {
         std::lock_guard<std::mutex> lk(tpMtx);
         tpReq.pending = true;
         tpReq.wx = wx;
         tpReq.wy = wy;
+        tpReq.hasZ = hasZ;
+        tpReq.z = z;
         tpReq.label = label;
         tpReq.notReadyText = notReadyText;
         tpReq.failedText = failedText;

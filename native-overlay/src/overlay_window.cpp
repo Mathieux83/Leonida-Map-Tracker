@@ -85,6 +85,10 @@ void OverlayWindow::start(HINSTANCE hInst, const std::filesystem::path& baseDir,
     m_state.baseDir = baseDir;
     m_state.iniPath = baseDir / "LeonidaNativeMap.ini";
     m_state.cfg.load(m_state.iniPath);
+#ifdef _WIN32
+    if (!m_state.cfg.playstationHid)
+        vh::log("Map pad: playstation_hid=0, skipping direct HID scan, ViceHook and XInput enabled");
+#endif
     m_state.cfg.resolveLanguage(m_state.langDir());
     m_state.texts.load(m_state.langDir(), m_state.cfg.uiLanguage);
 
@@ -427,7 +431,7 @@ void OverlayWindow::releaseGraphics() {
     m_d3dDevice.Reset();
 }
 
-void OverlayWindow::setMenuMode(bool open) {
+void OverlayWindow::setMenuMode(bool open, bool refocusGame) {
     if (m_state.menuOpen == open) return;
     if (open && !graphicsReady()) {  // an unseen menu would keep the keyboard
         if (!m_graphicsSeen) vh::notify(MapDataStore::wideToUtf8(m_state.texts.text("game.no_graphics")));
@@ -436,6 +440,7 @@ void OverlayWindow::setMenuMode(bool open) {
     m_state.menuOpen = open;
     m_state.searchFocused = false;
     m_state.leavePresetEditing();
+    m_state.leaveNote(true);
     // An installation from before the guide: asked once about updates, when the player opens the menu
     if (open && !m_state.setupOpen && m_state.cfg.setupDone && m_state.cfg.updateCheck < 0) startSetup(m_state, true);
     if (m_bridge) {
@@ -453,7 +458,7 @@ void OverlayWindow::setMenuMode(bool open) {
     } else {
         SetWindowPos(m_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        if (m_gameHwnd && IsWindow(m_gameHwnd)) {
+        if (refocusGame && m_gameHwnd && IsWindow(m_gameHwnd)) {
             SetForegroundWindow(m_gameHwnd);
         }
     }
@@ -468,12 +473,13 @@ void OverlayWindow::syncToGameWindow() {
     if (fg) GetWindowThreadProcessId(fg, &fgPid);
     bool ourProcActive = (fgPid == GetCurrentProcessId()) && !IsIconic(m_gameHwnd);
 
+    // Another program has the focus: close the menu without taking the focus back, or its keyboard block
+    // and the hidden menu would stay behind the game when the player comes back.
     if (!ourProcActive && m_state.menuOpen) {
-        setMenuMode(false);
+        setMenuMode(false, false);
     }
 
-    bool needDraw = m_state.nativeMap.active || m_state.menuOpen || m_state.minimapSnap.active ||
-                    m_state.cfg.showNearbyHud || m_state.toastTimer > 0.0 || m_state.padMenuOpen;
+    const bool needDraw = m_state.windowWanted();
     // Without its graphics the window is not see-through but white, over the whole game (Proton, #8)
     bool shouldShow = ourProcActive && needDraw && graphicsReady();
     if (shouldShow != m_visible) {
@@ -481,6 +487,25 @@ void OverlayWindow::syncToGameWindow() {
         m_visible = shouldShow;
     }
     if (!shouldShow) return;
+
+    // The game's window can come back in front of the overlay (a game that sets itself "always on top" when it
+    // takes the focus back, after Alt+Tab or the mod's menu): the icons are drawn but hidden behind it (#24).
+    // Looked at four times a second; the menu open, the overlay has the focus and is in front already.
+    if (!m_state.menuOpen && m_gameHwnd != m_hwnd) {
+        const ULONGLONG nowMs = GetTickCount64();
+        if (nowMs >= m_frontCheckMs) {
+            m_frontCheckMs = nowMs + 250;
+            if (!windowAbove(m_hwnd, m_gameHwnd)) {
+                SetWindowPos(m_hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                if (m_frontLogs < 5) {
+                    ++m_frontLogs;
+                    const bool gameTopmost = (GetWindowLongPtrW(m_gameHwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+                    vh::log("Overlay: was behind the game's window, put back in front (game window always on top: %s, now in front: %s)",
+                            gameTopmost ? "yes" : "no", windowAbove(m_hwnd, m_gameHwnd) ? "yes" : "no");
+                }
+            }
+        }
+    }
 
     RECT cr{};
     if (!GetClientRect(m_gameHwnd, &cr)) return;
@@ -527,6 +552,7 @@ void OverlayWindow::threadMain() {
     learnedItems.load(m_state.baseDir / "learned_items.txt");
     vh::log("Game sync: %zu known items, %zu learnt by position, %s", gameItems.items().size(),
             learnedItems.size(), m_state.cfg.gameSync ? "enabled" : "disabled in settings");
+    m_surveys.init(m_state, gameItems);
     std::vector<uint32_t> foundHashes;
     std::vector<std::string> foundKeys;
     GameSyncResolver gameSyncResolver;
@@ -725,6 +751,10 @@ void OverlayWindow::threadMain() {
                         if (!known.empty()) {
                             vh::log("Game sync: %08X (%s) found, %zu marker(s) from its learnt id or a complete pool (%s)",
                                     at.hash, item->progressKey.c_str(), known.size(), known.front().c_str());
+                            // The survey's marker: the learnt one, else (whole pool found) the last one left around here
+                            const std::string* learnt = learnedItems.find(at.hash);
+                            const std::string own = learnt ? *learnt : m_state.data.nearestUncollectedKey(*pool, at.wx, at.wy, 60.0);
+                            m_surveys.matched(at.hash, own, learnt != nullptr);
                             positionMarked += m_state.data.markCollectedKeys(known);
                             continue;
                         }
@@ -745,6 +775,7 @@ void OverlayWindow::threadMain() {
                     if (isPoolKind(item->kind) && dist <= kLearnMaxDist && learnedItems.add(at.hash, key)) {
                         vh::log("Game sync: %08X -> %s learnt (learned_items.txt)", at.hash, key.c_str());
                     }
+                    m_surveys.matched(at.hash, key, false);
                     // Marked one at a time so that two pickups in a row cannot take the same marker.
                     foundKeys.push_back(key);
                     positionMarked += m_state.data.markCollectedKeys({key});
@@ -755,6 +786,35 @@ void OverlayWindow::threadMain() {
                     vh::log("Game sync: %d marker(s) marked as collected from the game", added);
                     if (collectNotice.collected(added, overlayOpen()) && m_state.cfg.collectSound) playCollectChime();
                     m_state.searchDirty = true;
+                }
+            }
+        }
+
+        if (m_bridge) m_surveys.tick(m_state, *m_bridge, m_bridge->readTelemetry(), gameItems, m_gameHwnd);
+
+        // Resync to the loaded save (#26): the game's whole answer is in. What it finds is ticked as at a
+        // start, what it was asked about and does not find is unticked; the rest is left as it is.
+        if (SharedBridge::ResyncAnswer resync; m_bridge && m_bridge->takeResync(resync)) {
+            m_state.resyncWaiting = false;
+            if (!resync.ok || !hasGameItems) {
+                m_state.showToast(m_state.texts.text("input.resync_failed"), 5.0);
+            } else {
+                gameSyncResolver = GameSyncResolver{};  // sets and pools are counted again for this save
+                std::vector<std::string> keep;
+                gameSyncResolver.resolve(gameItems, resync.found, keep, &learnedItems);
+                const auto untick = resyncUnticks(gameItems, resync.found, resync.notFound, &learnedItems, keep);
+                const int removed = m_state.data.resyncProgress(untick, ProgressStore::now());
+                m_state.data.markCollectedKeys(keep);
+                m_state.readProgressCopies();
+                m_state.searchDirty = true;
+                if (removed < 0) {
+                    m_state.showToast(m_state.texts.text("input.restore_failed"), 5.0);
+                } else if (removed == 0) {
+                    m_state.showToast(m_state.texts.text("input.resync_none"), 5.0);
+                } else {
+                    wchar_t toast[256];
+                    std::swprintf(toast, 256, m_state.texts.text("input.resync_done"), removed);
+                    m_state.showToast(toast, 6.0);
                 }
             }
         }
@@ -1022,7 +1082,8 @@ void OverlayWindow::threadMain() {
                     const MinimapIconRule* rule = iconRules.match(n.category ? n.category->name : std::string(),
                                                                   n.group ? n.group->name : std::string());
                     SharedBridge::MinimapTarget t;
-                    t.id = std::hash<std::string>{}(n.progressKey);
+                    t.markerId = std::hash<std::string>{}(n.progressKey);
+                    t.id = t.markerId;
                     if (viseOn && viseAtlasRead && n.category && n.category->ownRect.valid()) {
                         const std::string name = viseIconName(atlasName, n.category->name);
                         auto& icon = viseIcons[name];
@@ -1039,6 +1100,9 @@ void OverlayWindow::threadMain() {
                     }
                     t.wx = n.wx;
                     t.wy = n.wy;
+                    if (const MarkerEdit* e = m_state.edits.find(n.progressKey); e && e->hasPlace) {  // moved: another blip
+                        t.id = std::hash<std::string>{}(std::to_string(t.id) + "|" + e->survey);
+                    }
                     if (n.vague) {
                         t.radius = static_cast<float>(m_state.data.searchCircleM);
                         t.id = std::hash<std::string>{}(std::to_string(t.id) + "|circle" + std::to_string(m_state.data.searchCircleM));
@@ -1115,6 +1179,7 @@ void OverlayWindow::threadMain() {
     }
 
     m_state.data.retryProgressSave();
+    m_surveys.stop(m_state);
     if (shortWait) CloseHandle(shortWait);
     PlaySoundW(nullptr, nullptr, 0);
     if (m_state.menuOpen) setMenuMode(false);
@@ -1217,7 +1282,7 @@ LRESULT OverlayWindow::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         case WM_KEYDOWN:
             if (m_state.menuOpen && m_bridge) {
                 const bool repeat = (lParam & (1 << 30)) != 0;
-                if (repeat && !repeatsWhileHeld(wParam)) return 0;
+                if (repeat && !(m_state.noteEditing ? wParam != VK_ESCAPE : repeatsWhileHeld(wParam))) return 0;
                 m_input.onKeyDown(m_state, *m_bridge, m_bridge->readTelemetry(), wParam);
                 return 0;
             }

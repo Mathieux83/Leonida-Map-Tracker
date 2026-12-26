@@ -94,6 +94,7 @@ public:
     // Route key: on the map, to the marker of the card (again: the route is taken off); while playing, to the
     // nearest marker left in the filters.
     void performRoute(OverlayAppState& st, SharedBridge& bridge, const PlayerTelemetry& tel, bool tour = false);
+    void onNoteKey(OverlayAppState& st, WPARAM vk);
     void onChar(OverlayAppState& st, wchar_t ch);
     // What the controller menu asks (pad_menu.h, while playing): a route or a tour to the nearest markers of its
     // category (or of the filters), another category, the route's marker (or the nearest one) found.
@@ -160,6 +161,7 @@ private:
     KeyPress m_prevCollectKey;
     KeyPress m_prevTeleportKey;
     KeyPress m_prevRouteKey;
+    KeyPress m_prevPhotoKey;
     KeyPress m_prevSyncMinusKey;
     KeyPress m_prevSyncPlusKey;
     KeyWays m_waysMenu;

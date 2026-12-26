@@ -125,6 +125,8 @@ bool UiRenderer::init(ID2D1Factory1* d2dFactory, ID2D1DeviceContext* dc) {
 void UiRenderer::shutdown() {
     for (auto& fonts : m_lookFonts) for (auto& f : fonts) f.Reset();
     m_pinSprites.shutdown();
+    m_photoBitmap.Reset();
+    m_photoOf.reset();
     m_dots.Reset();
     m_emberGlow.Reset();
     m_emberLine.Reset();
@@ -153,6 +155,7 @@ void UiRenderer::render(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasMa
     useLook(st.cfg.iconStyle);
     icons.setAtlas(st.cfg.iconAtlas());
     m_pinSprites.beginFrame();
+    m_photoMissing = false;
     st.trackerRect = D2D1::RectF(0.0f, 0.0f, 0.0f, 0.0f);
 
     dc->BeginDraw();
@@ -1379,7 +1382,7 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
             wchar_t vbuf[64];
             if (const int a = row.settingId - SET_KEY_0; a >= 0 && a < kKeyActions) {
                 const char* names[] = {"ui.key_menu", "ui.key_overlay", "ui.key_collect", "ui.key_teleport", "ui.key_source",
-                                       "ui.key_route"};
+                                       "ui.key_route", "ui.key_photo"};
                 static_assert(std::size(names) == kKeyActions, "a name for each key");
                 const auto action = static_cast<KeyAction>(a);
                 name = tr(st, names[a]);
@@ -1466,12 +1469,20 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
                     on = st.cfg.padMenu;
                     val = on ? padComboLabel(st.cfg.padMenuCombo) : tr(st, "ui.off");
                     break;
+                case SET_RESYNC:
+                    name = tr(st, "ui.resync");
+                    on = st.resyncArmed || st.resyncWaiting;
+                    val = st.resyncWaiting ? tr(st, "ui.resync_wait") : st.resyncArmed ? tr(st, "ui.resync_ask") : L"";
+                    valueW = 92.0f; break;
                 case SET_KEYS_RESET:
                     name = tr(st, "ui.keys_reset");
                     on = false; val = tr(st, "ui.reset"); break;
                 case SET_SETUP_GUIDE:
                     name = tr(st, "ui.setup_guide");
                     on = false; val = tr(st, "ui.open"); break;
+                case SET_SURVEYS:
+                    name = tr(st, "ui.surveys");
+                    on = st.cfg.surveys; val = on ? tr(st, "ui.on_2") : tr(st, "ui.off"); break;
                 case SET_COLLECT_SOUND:
                     name = tr(st, "ui.collect_sound");
                     on = st.cfg.collectSound; val = on ? tr(st, "ui.on_2") : tr(st, "ui.off"); break;
@@ -1581,6 +1592,107 @@ void UiRenderer::renderControlMenu(ID2D1DeviceContext* dc, OverlayAppState& st, 
     dc->DrawText(footTxt.c_str(), static_cast<UINT32>(footTxt.size()), m_fontSmallCenter.Get(), footR, m_brush.Get());
 }
 
+// The picture chosen, in 16:9 at that place; the menu open, what can be done with it
+float UiRenderer::cardPhoto(ID2D1DeviceContext* dc, OverlayAppState& st, float x0, float x1, float y, float h) {
+    const D2D1_RECT_F r = D2D1::RectF(x0, y, x1, y + h);
+    m_brush->SetColor(rgba(0x162033, 0.90f));
+    dc->FillRectangle(r, m_brush.Get());
+    const std::string& name = st.card.photos[static_cast<size_t>(st.card.index)];
+    m_photo.want(st.baseDir / "releves" / "photos" / name);
+    const auto picture = m_photo.current();
+    if (picture && picture != m_photoOf) {
+        m_photoBitmap.Reset();
+        const D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(
+            D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0f, 96.0f);
+        if (SUCCEEDED(dc->CreateBitmap(D2D1::SizeU(static_cast<UINT32>(picture->w), static_cast<UINT32>(picture->h)), picture->bgra.data(),
+                                       static_cast<UINT32>(picture->w) * 4, props, &m_photoBitmap))) m_photoOf = picture;
+    }
+    if (picture && m_photoBitmap && picture == m_photoOf) {
+        // The middle of it in the frame's shape
+        const float pw = static_cast<float>(picture->w), ph = static_cast<float>(picture->h);
+        const float shape = (x1 - x0) / h;
+        const float w = std::min(pw, ph * shape), t = std::min(ph, pw / shape);
+        const D2D1_RECT_F from = D2D1::RectF((pw - w) * 0.5f, (ph - t) * 0.5f, (pw + w) * 0.5f, (ph + t) * 0.5f);
+        dc->DrawBitmap(m_photoBitmap.Get(), r, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, from);
+    } else {
+        m_photoMissing = true;
+        if (m_photo.failed()) st.badPhotos.insert(name);  // the next one, or none, at the next picture
+    }
+    if (!st.menuOpen) return h;
+    const int count = static_cast<int>(st.card.photos.size());
+    const auto pill = [&](int id, float left, float top, float width, const std::wstring& label, bool on, uint32_t colour) {
+        const D2D1_RECT_F b = D2D1::RectF(left, top, left + width, top + 24.0f);
+        drawPillButton(dc, st, id, b, label, on, ptIn(b, st.mouseX, st.mouseY), colour);
+    };
+    if (count > 1) {
+        pill(BTN_PHOTO_PREV, x0 + 6.0f, y + 6.0f, 26.0f, L"‹", false, 0x38E8FF);
+        pill(BTN_PHOTO_NEXT, x1 - 32.0f, y + 6.0f, 26.0f, L"›", false, 0x38E8FF);
+        const D2D1_RECT_F n = D2D1::RectF((x0 + x1) * 0.5f - 26.0f, y + 6.0f, (x0 + x1) * 0.5f + 26.0f, y + 24.0f);
+        m_brush->SetColor(raw(0x000000, 0.55f));
+        dc->FillRectangle(n, m_brush.Get());
+        const std::wstring of = std::to_wstring(st.card.index + 1) + L"/" + std::to_wstring(count);
+        m_brush->SetColor(raw(0xFFFFFF, 0.95f));
+        dc->DrawText(of.c_str(), static_cast<UINT32>(of.size()), m_fontSmallCenter.Get(), n, m_brush.Get());
+        if (st.card.index > 0) pill(BTN_PHOTO_MAIN, x0 + 6.0f, y + h - 30.0f, 96.0f, tr(st, "ui.photo_main"), false, 0x38D9A9);
+    }
+    pill(BTN_PHOTO_DELETE, x1 - 102.0f, y + h - 30.0f, 96.0f, tr(st, !st.card.deleteArmed.empty() ? "ui.photo_sure" : "ui.photo_delete"),
+         !st.card.deleteArmed.empty(), 0xFF5E7E);
+    return h;
+}
+
+// The note being written, with its caret
+void UiRenderer::renderNoteBox(ID2D1DeviceContext* dc, OverlayAppState& st, const D2D1_RECT_F& box) {
+    st.buttons.push_back({BTN_NOTE_BOX, box});
+    m_brush->SetColor(rgba(0x101A2C, 0.95f));
+    dc->FillRectangle(box, m_brush.Get());
+    m_brush->SetColor(rgba(0x38E8FF, 1.0f));
+    dc->DrawRectangle(box, m_brush.Get(), 1.2f);
+    const D2D1_RECT_F in = D2D1::RectF(box.left + 8.0f, box.top + 6.0f, box.right - 8.0f, box.bottom - 20.0f);
+    const std::wstring& text = st.note.text();
+    const std::wstring size = std::to_wstring(text.size()) + L"/" + std::to_wstring(TextBox::kMax);
+    m_brush->SetColor(rgba(0x7083A3, 0.95f));
+    dc->DrawText(size.c_str(), static_cast<UINT32>(size.size()), m_fontSmall.Get(),
+                 D2D1::RectF(box.right - 74.0f, box.bottom - 18.0f, box.right - 4.0f, box.bottom - 2.0f), m_brush.Get());
+    dc->PushAxisAlignedClip(in, D2D1_ANTIALIAS_MODE_ALIASED);
+    m_brush->SetColor(rgba(0xDCE8F8, 0.96f));
+    const bool caretOn = std::fmod(st.animTime, 1.0) < 0.6;
+#ifdef _MSC_VER
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
+    if (SUCCEEDED(m_dwrite->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), m_fontDesc.Get(), in.right - in.left, 20000.0f, &layout))) {
+        const auto caretFrom = [&](float x, float y) {
+            BOOL trailing = FALSE, inside = FALSE;
+            DWRITE_HIT_TEST_METRICS hit{};
+            layout->HitTestPoint(x, y, &trailing, &inside, &hit);
+            return static_cast<size_t>(hit.textPosition) + (trailing ? hit.length : 0);
+        };
+        if (std::exchange(st.noteClicked, false)) st.note.caretAt(caretFrom(st.noteClickX - in.left, st.noteClickY - in.top + st.noteScroll));
+        float cx = 0.0f, cy = 0.0f;
+        DWRITE_HIT_TEST_METRICS at{};
+        layout->HitTestTextPosition(static_cast<UINT32>(st.note.caret()), FALSE, &cx, &cy, &at);
+        const float line = at.height > 0.0f ? at.height : 16.0f;
+        DWRITE_TEXT_METRICS all{};
+        layout->GetMetrics(&all);
+        st.noteAbove = cy < line * 0.5f ? 0 : caretFrom(cx, cy - line * 0.5f);
+        st.noteBelow = cy + line * 1.5f > all.height ? text.size() : caretFrom(cx, cy + line * 1.5f);
+        st.noteLines = true;
+        const float shown = in.bottom - in.top;
+        st.noteScroll = std::max(0.0f, std::clamp(st.noteScroll, cy + line - shown, cy));
+        dc->DrawTextLayout(D2D1::Point2F(in.left, in.top - st.noteScroll), layout.Get(), m_brush.Get());
+        if (caretOn) {
+            m_brush->SetColor(rgba(0x38E8FF, 1.0f));
+            const float x = in.left + cx, y = in.top + cy - st.noteScroll;
+            dc->FillRectangle(D2D1::RectF(x, y, x + 1.6f, y + line), m_brush.Get());
+        }
+    }
+#else
+    std::wstring shown = text;
+    shown.insert(st.note.caret(), caretOn ? L"|" : L" ");
+    dc->DrawText(shown.c_str(), static_cast<UINT32>(shown.size()), m_fontDesc.Get(), in, m_brush.Get());
+    st.noteClicked = false;
+#endif
+    dc->PopAxisAlignedClip();
+}
+
 void UiRenderer::renderDetailCard(ID2D1DeviceContext* dc, OverlayAppState& st, IconAtlasManager& icons,
                                   const PlayerTelemetry& tel) {
     MarkerRef ref = st.activeDetailMarker();
@@ -1591,7 +1703,21 @@ void UiRenderer::renderDetailCard(ID2D1DeviceContext* dc, OverlayAppState& st, I
     bool isPinned = (ref == st.pinnedMarker);
 
     float cardW = std::clamp(st.viewW * 0.21f, 320.0f, 390.0f);
-    float cardH = st.menuOpen ? 410.0f : 310.0f;
+    const bool vague = st.data.vague(*m);
+    const bool writing = st.menuOpen && st.noteEditing && st.noteKey == m->progressKey;
+    st.refreshCard(*m);
+    const bool hasPhoto = !vague && !writing && !st.card.photos.empty();
+    const float room = st.viewH - 58.0f - 12.0f;
+    const bool low = room < 444.0f;  // a low screen: without the row that aligns the map, seldom used
+    const float bottomReserved = !st.menuOpen ? 34.0f : writing ? 76.0f : low ? 112.0f : 144.0f;
+    float photoH = hasPhoto ? std::floor((cardW - 28.0f) * 9.0f / 16.0f) : 0.0f;
+    float cardH = !st.menuOpen ? (hasPhoto ? 270.0f : 310.0f) : low ? std::min(412.0f, room) : hasPhoto ? 384.0f : 444.0f;
+    if (hasPhoto) {
+        // A low screen: the text gives way first, down to a few lines, then the picture
+        const float least = 96.0f + bottomReserved + 64.0f;
+        photoH = std::min(photoH, std::max(0.0f, room - least - 8.0f));
+        cardH = std::min(cardH + photoH + 8.0f, std::max(cardH, room));
+    }
     st.detailRect = D2D1::RectF(st.viewW - cardW - 22.0f, 58.0f, st.viewW - 22.0f, 58.0f + cardH);
     // Keep the card beside the collection tracker instead of on top of it.
     const auto& tk = st.trackerRect;
@@ -1642,8 +1768,10 @@ void UiRenderer::renderDetailCard(ID2D1DeviceContext* dc, OverlayAppState& st, I
     } else {
         std::swprintf(meta, 128, tr(st, "ui.coords_0f_0f_ls"), wx, wy, status);
     }
+    std::wstring metaLine = meta;
+    if (m->moved && !vague) metaLine += std::wstring(L"  ·  ") + tr(st, "ui.place_moved");
     m_brush->SetColor(coll ? rgba(0x38D9A9, 0.96f) : rgba(0x95B2D6, 0.95f));
-    dc->DrawText(meta, static_cast<UINT32>(std::wcslen(meta)), m_fontSmall.Get(),
+    dc->DrawText(metaLine.c_str(), static_cast<UINT32>(metaLine.size()), m_fontSmall.Get(),
                  D2D1::RectF(x0, y, x1, y + 18.0f), m_brush.Get());
     y += 22.0f;
 
@@ -1651,9 +1779,11 @@ void UiRenderer::renderDetailCard(ID2D1DeviceContext* dc, OverlayAppState& st, I
     dc->DrawLine(D2D1::Point2F(x0, y), D2D1::Point2F(x1, y), m_brush.Get(), 1.0f);
     y += 8.0f;
 
-    float bottomReserved = st.menuOpen ? 110.0f : 34.0f;
+    if (photoH >= 60.0f) y += cardPhoto(dc, st, x0, x1, y, photoH) + 8.0f;
     D2D1_RECT_F descClip = D2D1::RectF(x0, y, x1, st.detailRect.bottom - bottomReserved - 8.0f);
-    if (st.data.vague(*m)) {
+    if (writing) {
+        renderNoteBox(dc, st, descClip);
+    } else if (vague) {
         // Anti-spoiler: neither the spot nor the guide's text, which tells where it is
         wchar_t hint[320];
         std::swprintf(hint, 320, tr(st, "ui.search_circle_card"), st.data.searchCircleM);
@@ -1674,6 +1804,12 @@ void UiRenderer::renderDetailCard(ID2D1DeviceContext* dc, OverlayAppState& st, I
                            ptIn(revR, st.mouseX, st.mouseY), 0xFFD43B);
         }
     } else {
+    if (!m->wnoteOwn.empty()) {
+        m_brush->SetColor(rgba(0x38D9A9, 0.96f));
+        const std::wstring mine = tr(st, "ui.note_mine");
+        dc->DrawText(mine.c_str(), static_cast<UINT32>(mine.size()), m_fontSmall.Get(), D2D1::RectF(x0, y, x1, y + 16.0f), m_brush.Get());
+        descClip.top += 18.0f;
+    }
     dc->PushAxisAlignedClip(descClip, D2D1_ANTIALIAS_MODE_ALIASED);
     const auto& description = m->displayDescription();
     std::wstring body = description.empty()
@@ -1686,7 +1822,16 @@ void UiRenderer::renderDetailCard(ID2D1DeviceContext* dc, OverlayAppState& st, I
     dc->PopAxisAlignedClip();
     }
 
-    if (st.menuOpen) {
+    if (writing) {
+        const float by = st.detailRect.bottom - bottomReserved, half = (x1 - x0 - 8.0f) * 0.5f;
+        const D2D1_RECT_F saveR = D2D1::RectF(x0, by, x0 + half, by + 30.0f), cancelR = D2D1::RectF(x0 + half + 8.0f, by, x1, by + 30.0f);
+        drawPillButton(dc, st, BTN_NOTE_SAVE, saveR, tr(st, "ui.note_save"), true, ptIn(saveR, st.mouseX, st.mouseY), 0x38D9A9);
+        drawPillButton(dc, st, BTN_NOTE_CANCEL, cancelR, tr(st, "ui.note_cancel"), false, ptIn(cancelR, st.mouseX, st.mouseY), 0xFF5E7E);
+        if (!m->wnoteOwn.empty()) {
+            const D2D1_RECT_F o = D2D1::RectF(x0, by + 36.0f, x1, by + 62.0f);
+            drawPillButton(dc, st, BTN_NOTE_ORIGINAL, o, tr(st, "ui.note_original"), false, ptIn(o, st.mouseX, st.mouseY), 0xFFAA3B);
+        }
+    } else if (st.menuOpen) {
         float by1 = st.detailRect.bottom - bottomReserved;
         float halfW = (x1 - x0 - 8.0f) * 0.5f;
         D2D1_RECT_F collR = D2D1::RectF(x0, by1, x0 + halfW, by1 + 32.0f);
@@ -1713,9 +1858,27 @@ void UiRenderer::renderDetailCard(ID2D1DeviceContext* dc, OverlayAppState& st, I
 
         float by2 = byRoute + 34.0f;
         D2D1_RECT_F calR = D2D1::RectF(x0, by2, x1, by2 + 26.0f);
-        drawPillButton(dc, st, BTN_DETAIL_ALIGN_PLAYER, calR,
+        if (!low) drawPillButton(dc, st, BTN_DETAIL_ALIGN_PLAYER, calR,
                        tr(st, "ui.calibrate_align_this_pin_to_player"),
                        false, ptIn(calR, st.mouseX, st.mouseY), 0xFFAA3B);
+
+        // Its place by a survey, or back to the data's own, and its note. Hidden with the rest while in a circle
+        if (!vague) {
+            const float by3 = low ? by2 : by2 + 32.0f;
+            const SurveyRecord* r = m->moved ? nullptr : st.surveys.best(*m);
+            const bool place = m->moved || r;
+            const D2D1_RECT_F placeR = D2D1::RectF(x0, by3, x0 + halfW, by3 + 26.0f);
+            const D2D1_RECT_F noteR = D2D1::RectF(place ? x0 + halfW + 8.0f : x0, by3, x1, by3 + 26.0f);
+            if (m->moved) {
+                drawPillButton(dc, st, BTN_PLACE_ORIGINAL, placeR, tr(st, "ui.place_original"), false,
+                               ptIn(placeR, st.mouseX, st.mouseY), 0xFFAA3B);
+            } else if (r) {
+                wchar_t label[96];
+                std::swprintf(label, 96, tr(st, "ui.place_here"), std::hypot(r->x - m->wx, r->y - m->wy));
+                drawPillButton(dc, st, BTN_PLACE_HERE, placeR, label, true, ptIn(placeR, st.mouseX, st.mouseY), 0x38D9A9);
+            }
+            drawPillButton(dc, st, BTN_NOTE_EDIT, noteR, tr(st, st.noteDrafts.count(m->progressKey) ? "ui.note_resume" : "ui.note_edit"), false, ptIn(noteR, st.mouseX, st.mouseY), 0x38E8FF);
+        }
     } else {
         // Non-intrusive quick shortcut hint bar while hovering over native game map
         D2D1_RECT_F hr = D2D1::RectF(x0, st.detailRect.bottom - 30.0f, x1, st.detailRect.bottom - 6.0f);

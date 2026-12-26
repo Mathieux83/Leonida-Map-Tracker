@@ -13,12 +13,14 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include "blip_tracker.h"
 #include "vise_icons.h"
 #include "game_build.h"
 #include "game_sync.h"
 #include "gps_route.h"
 #include "blip_text.h"
 #include "overlay_window.h"
+#include "pickup_watch.h"
 #include "pad_menu.h"
 #include "shared_state.h"
 #include "teleport_plan.h"
@@ -42,10 +44,21 @@ std::filesystem::path resolvePluginDataDir(HMODULE mod) {
     return modPath.parent_path() / "LeonidaMap";
 }
 
+// ViceHook's keyboard hook sees keys from every program: only when one of the game process's own windows
+// (the game or the overlay menu) has the focus may a hotkey act.
+bool ourWindowHasFocus() {
+    HWND fg = GetForegroundWindow();
+    if (!fg || IsIconic(fg)) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(fg, &pid);
+    return pid == GetCurrentProcessId();
+}
+
 void onViceHookKey(DWORD key, WORD /*repeats*/, BYTE /*scanCode*/, BOOL /*isExtended*/,
                    BOOL /*isWithAlt*/, BOOL wasDownBefore, BOOL isUpNow) {
     if (isUpNow || wasDownBefore || g_bridge.shutdownRequested.load(std::memory_order_relaxed)) return;
     if (g_bridge.typingText.load(std::memory_order_acquire)) return;
+    if (!ourWindowHasFocus()) return;
     const auto& cfg = g_overlay.config();
     if (cfg.menuKey != 0 && key == cfg.menuKey) {
         g_bridge.toggleMenuRequested.store(true, std::memory_order_release);
@@ -179,9 +192,11 @@ void startTeleport(ActiveTeleport& tp, const lmap::TeleportRequest& req) {
     tp.groundWorks = groundWorks;
     tp.phase = ActiveTeleport::Phase::Going;
     tp.req = req;
+    if (isPedSittingInAnyVehicle(ped)) tp.req.hasZ = false;  // a car goes to the ground, not on a roof or in a room
     tp.target = target;
     tp.origin = origin;
-    tp.hold = vh::Vector3{static_cast<float>(req.wx), static_cast<float>(req.wy), kTeleportHoldZ, 0.0f};
+    tp.hold = vh::Vector3{static_cast<float>(req.wx), static_cast<float>(req.wy),
+                          tp.req.hasZ ? std::max(kTeleportHoldZ, req.z + 20.0f) : kTeleportHoldZ, 0.0f};
     tp.hasVelocity = vh::nativeAvailable(ID_SET_ENTITY_VELOCITY);
     tp.hasWater = vh::nativeAvailable(ID_GET_WATER_HEIGHT_NO_WAVES);
     tp.wait.start(GetTickCount64());
@@ -212,8 +227,17 @@ void tickTeleport(ActiveTeleport& tp) {
     const bool giveUp = action == lmap::TeleportWait::Action::GiveUp;
     const lmap::TeleportFloor floor = probeFloor(tp.hold, tp.hasWater);
     float finalZ = 0.0f;
-    const bool arrived = lmap::teleportArrivalZ(
-        floor, tp.groundWorks && (giveUp || tp.wait.waterAlone(nowMs)), finalZ);
+    bool arrived = false;
+    if (tp.req.hasZ) {
+        float gz = 0.0f;
+        vh::Vector3 normal{};
+        const vh::Vector3 from{tp.hold.x, tp.hold.y, tp.req.z + 0.5f, 0.0f};
+        const bool found = getGroundZAndNormal(from, &gz, &normal) && std::isfinite(gz);
+        arrived = lmap::teleportKnownZ(found, gz, tp.req.z, finalZ);
+    }
+    // That floor may load a little after the ground below
+    if (!arrived && tp.req.hasZ && !giveUp && tp.wait.elapsedMs(nowMs) < 2500) return;
+    if (!arrived) arrived = lmap::teleportArrivalZ(floor, tp.groundWorks && (giveUp || tp.wait.waterAlone(nowMs)), finalZ);
     if (!arrived && !giveUp) return;
     vh::log("Teleport to (%.0f, %.0f): %s after %llu ms, collision %d ticks, ground %s %.1f, water %s %.1f, ground function %s",
             tp.hold.x, tp.hold.y, arrived ? "arrived" : "given up",
@@ -266,15 +290,6 @@ uint32_t joaat(const std::string& text) {
     return h;
 }
 
-// Minimap blips: one game blip on each of the nearest uncollected markers, created when a
-// marker enters the list and removed when it leaves it.
-struct LiveBlip {
-    int handle = 0;
-    uint64_t targetId = 0;
-    bool keep = false;
-    int area = 0;  // anti-spoiler: the search circle drawn under it, 0: none
-};
-
 void removeBlip(int handle) {
     // REMOVE_BLIP takes the address of the handle and zeroes it
     alignas(16) uint64_t handleSlot[2] = {static_cast<uint32_t>(handle), 0};
@@ -285,18 +300,9 @@ bool blipExists(int handle) {
     return handle != 0 && vh::invoke<int>(vh::natives::ID_DOES_BLIP_EXIST, static_cast<uint64_t>(static_cast<uint32_t>(handle))) != 0;
 }
 
-// A blip and its search circle
-void removeLiveBlip(LiveBlip& b) {
-    if (blipExists(b.handle)) removeBlip(b.handle);
-    if (blipExists(b.area)) removeBlip(b.area);
-    b.handle = 0;
-    b.area = 0;
-}
-
 // What the mod changed in the game. Not inside the script: ViceHook ends it where it waits.
 ActiveTeleport g_teleport;
-std::vector<LiveBlip> g_blips;
-std::vector<int> g_catalogBlips;
+lmap::BlipTracker g_blips;
 lmap::ViseMapIcons g_viseIcons;  // the mod's icons on those blips, under VISE only
 lmap::GpsRoute g_gpsRoute;       // the mod's own route, under VISE 0.9.8+ only
 
@@ -331,11 +337,10 @@ void leaveGame() {
         releaseTeleport(g_teleport);
     }
     g_gpsRoute.clear(gpsRouteOps());
-    for (auto& b : g_blips) removeLiveBlip(b);
-    for (const int handle : g_catalogBlips) if (blipExists(handle)) removeBlip(handle);
-    g_blips.clear();
-    g_catalogBlips.clear();
-    g_viseIcons.releaseAll();  // after their blips
+    g_blips.retireAll();
+    g_blips.retryRemovals();
+    if (g_blips.empty()) g_viseIcons.releaseAll();
+    else vh::log("Minimap blips: owner unavailable at unload, retaining styles for remaining blips");
 }
 
 void scriptLoop() {
@@ -430,6 +435,7 @@ void scriptLoop() {
     constexpr uint32_t kStatGangLocationCleared = 0x7B9F9321u;  // joaat("ganglocationcleared")
     std::vector<uint32_t> opHashes, kitHashes;
     std::vector<bool> opReported, kitReported;
+    std::vector<bool> opAnswered;  // the "cleared" stat of the location was read (resync, #26)
     {
         lmap::GameItemMap gameItems;
         if (g_bridge.gameVersion == kSyncBuild && gameItems.load(dataDir / "data" / "game_items.txt")) {
@@ -442,6 +448,7 @@ void scriptLoop() {
             }
         }
         opReported.assign(opHashes.size(), false);
+        opAnswered.assign(opHashes.size(), false);
         kitReported.assign(kitHashes.size(), false);
         vh::log("Game sync: scanning %zu gang locations and %zu weapon kits through the game",
                 opHashes.size(), kitHashes.size());
@@ -456,6 +463,7 @@ void scriptLoop() {
         char kind = 't';
         lmap::GameStat stat;
         bool reported = false;
+        bool answered = false;      // the game gave a value at the last question (resync, #26)
         lmap::CounterRise counter;  // kinds x, y and u only
         uint32_t counterLogged = 0xFFFFFFFFu;  // kind u: the count last written to the log
     };
@@ -544,7 +552,6 @@ void scriptLoop() {
     const bool probeExtra = vh::nativeAvailable(ID_COLLECTABLE_GET_NUM_TURNED_IN) && vh::nativeAvailable(ID_COLLECTABLE_GET_CATEGORY) &&
                             vh::nativeAvailable(ID_COLLECTABLE_GET_SUBCATEGORY) && vh::nativeAvailable(ID_COLLECTABLE_CATEGORY_GET_NUM_FOUND) &&
                             vh::nativeAvailable(ID_COLLECTABLE_CATEGORY_GET_NUM_COLLECTABLES);
-    std::vector<LiveBlip>& blips = g_blips;
     std::vector<lmap::SharedBridge::MinimapTarget> blipTargets;
     uint64_t blipSeenVersion = 0;
     bool blipFailed = false;
@@ -561,7 +568,6 @@ void scriptLoop() {
         }
         vh::log("Minimap catalog: %zu names to show", catalogNames.size());
     }
-    std::vector<int>& catalogHandles = g_catalogBlips;
     bool catalogShown = false;
     bool catalogActive = false;
     ULONGLONG catalogEndMs = 0;
@@ -570,9 +576,11 @@ void scriptLoop() {
     // The marker's own name on the game's card (blip_text.h), on the known build only: the game calls back into the mod
     const bool hasBlipText = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(lmap::ID_BLIP_SET_TEXT);
     bool blipTextLogged = false;
-    const bool hasBlips = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(ID_BLIP_ADD_FOR_COORDS) &&
-                          vh::nativeAvailable(ID_REMOVE_BLIP) && vh::nativeAvailable(ID_DOES_BLIP_EXIST);
+    const bool hasBlipNatives = g_bridge.gameVersion == kSyncBuild && vh::nativeAvailable(ID_BLIP_ADD_FOR_COORDS) &&
+                                 vh::nativeAvailable(ID_REMOVE_BLIP) && vh::nativeAvailable(ID_DOES_BLIP_EXIST);
+    const bool hasBlips = hasBlipNatives && vh::nativeAvailable(ID_GET_BLIP_COORDS);
     vh::log("Minimap blips: game natives %s", hasBlips ? "available" : "not available on this build");
+    if (hasBlips) vh::log("Minimap blips: cross-script coordinate checks and removal retries enabled");
     // Anti-spoiler: search circles on the game's maps; without it the blip alone, at the circle's centre
     const bool hasBlipRadius = hasBlips && vh::nativeAvailable(ID_BLIP_ADD_FOR_RADIUS);
     bool blipRadiusLogged = false;
@@ -582,7 +590,7 @@ void scriptLoop() {
                           vh::nativeAvailable(ID_GET_WAYPOINT_COORDS);
     g_bridge.routesAvailable.store(hasRoute, std::memory_order_release);
     // The mod's own route beside the player's destination: VISE 0.9.8 or newer offers it (gps_route.h)
-    bool hasGpsRoute = hasRoute && hasBlips && vh::nativeAvailable(lmap::ID_VISE_START_GPS_ROUTE_TO_BLIP) &&
+    bool hasGpsRoute = hasRoute && hasBlipNatives && vh::nativeAvailable(lmap::ID_VISE_START_GPS_ROUTE_TO_BLIP) &&
                        vh::nativeAvailable(lmap::ID_STOP_ROUTE_IN_GPS_SLOT);
     vh::log("Route: %s", !hasRoute ? "not available on this build"
                          : hasGpsRoute ? "the mod's own GPS route (VISE), beside the player's destination"
@@ -599,10 +607,15 @@ void scriptLoop() {
     bool padMenuLogged = false;
     bool waypointActive = false;
     double waypointWx = 0.0, waypointWy = 0.0;
-    if (hasBlips && g_viseIcons.attach()) {
+    // The targets then come with their icon, and the blips already there are made again with it
+    bool viseAttached = false;
+    const auto lookForVise = [&] {
+        if (viseAttached || !hasBlips || !g_viseIcons.attach()) return;
+        viseAttached = true;
         g_bridge.viseIcons.store(true, std::memory_order_release);
         vh::log("Minimap blips: VISE found, the blips can show the mod's own icons");
-    }
+    };
+    lookForVise();
     std::string viseLoggedError;
     size_t scanCursor = 0;
     bool scanBaselineDone = false;  // first full pass: what was already found before this session
@@ -610,6 +623,9 @@ void scriptLoop() {
     uint64_t pedValidTicks = 0;
     ActiveTeleport& teleport = g_teleport;
     lmap::SaveWatch saveWatch;
+    // Resync to the loaded save (#26), see below
+    bool resyncActive = false, resyncScanDone = false, resyncStatDone = false, resyncExtraDone = false;
+    uint64_t resyncDeadlineMs = 0;
     lmap::PassFinds scanFinds, statFinds;
     // Told once per session, whatever is read again: a marker the player unticked since stays so
     std::unordered_set<uint32_t> told;
@@ -623,6 +639,33 @@ void scriptLoop() {
         for (auto& find : list) {
             if (!trusted) pushFoundOnce(find.hash);
             else if (told.insert(find.hash).second) g_bridge.pushFoundAt(find.hash, find.wx, find.wy, std::move(find.trail));
+        }
+    };
+
+    // Surveys: the category counters read at every frame, only while the surveys are on (pickup_watch.h)
+    lmap::PickupWatch pickupWatch;
+    lmap::OpenPickups openPickups;
+    std::vector<uint32_t> pickupCategories;
+    uint32_t pickupSerial = 0;
+    size_t pickupCursor = 0;
+    // An object the game now says is found: ticked as before, and the id of the pickup seen in its category
+    auto reportFound = [&](size_t i, const lmap::PlayerTelemetry& now) {
+        scanReported[i] = true;
+        double wx = now.wx, wy = now.wy;
+        bool placed = now.valid;
+        lmap::Pickup p;
+        if (scanBaselineDone && openPickups.take(scanCategory[i], p)) {
+            g_bridge.resolvePickup(p.serial, scanHashes[i]);
+            wx = p.at.wx;
+            wy = p.at.wy;
+            placed = true;
+        }
+        if (!scanByPosition[i] || !scanBaselineDone) {
+            // 'p' items found before this session: no position, only a learnt marker
+            // or a complete pool can tick them (overlay thread)
+            pushFoundOnce(scanHashes[i]);
+        } else if (placed) {
+            scanFinds.add({scanHashes[i], wx, wy, {}});
         }
     };
 
@@ -750,6 +793,9 @@ void scriptLoop() {
         auto restartSync = [&](bool whereKnown) {
             settleFinds(scanFinds, whereKnown);
             settleFinds(statFinds, whereKnown);
+            g_bridge.cancelPickups(!whereKnown);
+            pickupWatch.reset();
+            openPickups.clear();
             if (scanBaselineDone) vh::log("Game sync: a save is loading, the finds are read again");
             scanBaselineDone = statBaselineDone = false;
             scanCursor = statCursor = 0;
@@ -761,11 +807,89 @@ void scriptLoop() {
                 item.counterLogged = 0xFFFFFFFFu;
             }
             recentPath.clear();
+            if (resyncActive) {  // the answers of two saves would be mixed: given up, asked again by the player
+                resyncActive = false;
+                g_bridge.pushResync({});
+                vh::log("Game sync: resync given up, another save is loading");
+            }
         };
         if (saveWatch.player(tel.valid) == lmap::SaveWatch::Sign::Gap) restartSync(true);
 
+        // Resync to the loaded save (#26): everything is asked again, and what the game does not say is found is
+        // told to the overlay too, which unticks it. One whole pass of each kind of question, a minute at most.
+        if (g_bridge.resyncRequested.exchange(false, std::memory_order_acq_rel) && !resyncActive) {
+            restartSync(false);
+            told.clear();  // what this save holds is told again, and what it finds later too
+            opReported.assign(opReported.size(), false);
+            opAnswered.assign(opAnswered.size(), false);
+            opCursor = kitCursor = 0;
+            scanResumeMs = statResumeMs = extraResumeMs = 0;
+            resyncActive = true;
+            resyncDeadlineMs = nowMs + 60000;
+            resyncScanDone = scanHashes.empty();
+            resyncStatDone = statItems.empty();
+            resyncExtraDone = opHashes.empty() && kitHashes.empty();
+            vh::log("Game sync: resync to the loaded save asked, everything is read again");
+        }
+        if (resyncActive && resyncScanDone && resyncStatDone && resyncExtraDone) {
+            resyncActive = false;
+            lmap::SharedBridge::ResyncAnswer answer;
+            answer.ok = true;
+            for (size_t i = 0; i < scanHashes.size(); ++i) {
+                (scanReported[i] ? answer.found : answer.notFound).push_back(static_cast<uint32_t>(scanHashes[i]));
+            }
+            for (size_t i = 0; i < opHashes.size(); ++i) {
+                if (opReported[i]) answer.found.push_back(static_cast<uint32_t>(opHashes[i]));
+                else if (opAnswered[i]) answer.notFound.push_back(static_cast<uint32_t>(opHashes[i]));
+            }
+            for (size_t i = 0; i < kitHashes.size(); ++i) {  // owned or unknown: a kit is never unticked
+                if (kitReported[i]) answer.found.push_back(static_cast<uint32_t>(kitHashes[i]));
+            }
+            for (const auto& item : statItems) {
+                if (lmap::isCounterKind(item.kind)) continue;
+                if (item.reported) answer.found.push_back(item.hash);
+                else if (item.answered) answer.notFound.push_back(item.hash);
+            }
+            vh::log("Game sync: resync read, %zu found and %zu not found", answer.found.size(), answer.notFound.size());
+            g_bridge.pushResync(std::move(answer));
+        } else if (resyncActive && nowMs >= resyncDeadlineMs) {
+            resyncActive = false;
+            g_bridge.pushResync({});
+            vh::log("Game sync: resync given up, the game did not answer in a minute (no save running?)");
+        }
+
         // 4. Ask the game which collectibles are found (once a save is running)
         pedValidTicks = tel.valid ? pedValidTicks + 1 : 0;
+        if (!g_bridge.surveysOn.load(std::memory_order_relaxed) || !scanBaselineDone || counters.empty()) {
+            pickupWatch.reset();
+            openPickups.clear();
+            pickupCategories.clear();
+        } else if (tel.valid) {
+            if (pickupCategories.empty()) {
+                for (uint32_t c : scanCategory) {
+                    if (c != 0 && std::find(pickupCategories.begin(), pickupCategories.end(), c) == pickupCategories.end()) pickupCategories.push_back(c);
+                }
+            }
+            for (uint32_t category : pickupCategories) {
+                int rose = pickupWatch.update(category, vh::invoke<int>(ID_COLLECTABLE_CATEGORY_GET_NUM_FOUND,
+                                                                              static_cast<uint64_t>(category), static_cast<uint64_t>(0)));
+                if (tel.screenFadedOut) rose = 0;  // a save may be coming in: nothing is picked up behind a black screen
+                for (int n = 0; n < rose; ++n) {
+                    const lmap::Pickup p{++pickupSerial, category, 0, tel, nowMs};
+                    g_bridge.pushPickup(p);
+                    openPickups.add(p);
+                    pickupCursor = 0;
+                }
+            }
+            // Which object it was: those of its category first, without waiting for the pass
+            for (int budget = 32; budget > 0 && !openPickups.empty() && pickupCursor < scanHashes.size(); ++pickupCursor) {
+                if (scanReported[pickupCursor] || !openPickups.wants(scanCategory[pickupCursor])) continue;
+                --budget;
+                if (vh::invoke<int>(ID_COLLECTABLE_GET_NUM_FOUND, scanHashes[pickupCursor]) > 0) reportFound(pickupCursor, tel);
+            }
+            if (pickupCursor >= scanHashes.size()) pickupCursor = 0;  // the id may follow its counter
+            openPickups.expire(nowMs);
+        }
         if (!scanHashes.empty() && pedValidTicks > 120 && nowMs >= scanResumeMs &&
             g_bridge.gameSyncEnabled.load(std::memory_order_relaxed)) {
             for (int n = 0; n < 12 && scanCursor < scanHashes.size(); ++n, ++scanCursor) {
@@ -773,16 +897,7 @@ void scriptLoop() {
                     scanCategory[scanCursor] = vh::invoke<uint32_t>(ID_COLLECTABLE_GET_CATEGORY, scanHashes[scanCursor]);
                 }
                 if (scanReported[scanCursor]) continue;
-                if (vh::invoke<int>(ID_COLLECTABLE_GET_NUM_FOUND, scanHashes[scanCursor]) > 0) {
-                    scanReported[scanCursor] = true;
-                    if (!scanByPosition[scanCursor] || !scanBaselineDone) {
-                        // 'p' items found before this session: no position, only a learnt marker
-                        // or a complete pool can tick them (overlay thread)
-                        pushFoundOnce(scanHashes[scanCursor]);
-                    } else if (tel.valid) {
-                        scanFinds.add({scanHashes[scanCursor], tel.wx, tel.wy, {}});
-                    }
-                }
+                if (vh::invoke<int>(ID_COLLECTABLE_GET_NUM_FOUND, scanHashes[scanCursor]) > 0) reportFound(scanCursor, tel);
             }
             if (scanCursor >= scanHashes.size()) {
                 settleFinds(scanFinds, true);
@@ -836,6 +951,7 @@ void scriptLoop() {
                 scanCursor = 0;
                 scanBaselineDone = true;
                 scanResumeMs = nowMs + 3000;  // short pause: a pickup must be seen while the player is still there
+                resyncScanDone = true;
             }
         }
 
@@ -874,10 +990,10 @@ void scriptLoop() {
                 if (opReported[opCursor]) continue;
                 alignas(16) uint64_t statId[4] = {kStatGangLocationCleared, opHashes[opCursor], 0, 0};
                 alignas(16) uint64_t value = 0;
-                if (vh::invoke<int>(ID_STAT_ID_IS_VALID, reinterpret_cast<uint64_t>(statId)) != 0 &&
-                    vh::invoke<int>(ID_STAT_ID_GET_BOOL, reinterpret_cast<uint64_t>(statId),
-                                    reinterpret_cast<uint64_t>(&value)) != 0 &&
-                    (value & 0xFFFFFFFFull) != 0) {
+                opAnswered[opCursor] = vh::invoke<int>(ID_STAT_ID_IS_VALID, reinterpret_cast<uint64_t>(statId)) != 0 &&
+                                       vh::invoke<int>(ID_STAT_ID_GET_BOOL, reinterpret_cast<uint64_t>(statId),
+                                                       reinterpret_cast<uint64_t>(&value)) != 0;
+                if (opAnswered[opCursor] && (value & 0xFFFFFFFFull) != 0) {
                     opReported[opCursor] = true;
                     g_bridge.pushFound(opHashes[opCursor]);
                 }
@@ -915,6 +1031,7 @@ void scriptLoop() {
                 }
                 opCursor = kitCursor = 0;
                 extraResumeMs = nowMs + 10000;
+                resyncExtraDone = true;
             }
         }
 
@@ -935,6 +1052,7 @@ void scriptLoop() {
                 const bool answered = vh::invoke<int>(item.stat.isBool ? ID_STAT_ID_GET_BOOL : ID_STAT_ID_GET_INT,
                                                       reinterpret_cast<uint64_t>(statId),
                                                       reinterpret_cast<uint64_t>(&value)) != 0;
+                item.answered = answered;
                 if (lmap::isCounterKind(item.kind)) {  // never settled: every rise is a find, where the player was just before
                     uint32_t count = static_cast<uint32_t>(value & 0xFFFFFFFFull);
                     bool counted = answered;
@@ -945,16 +1063,29 @@ void scriptLoop() {
                                                   reinterpret_cast<uint64_t>(&lessValue)) != 0 &&
                                   lmap::counterDifference(count, static_cast<uint32_t>(lessValue & 0xFFFFFFFFull), count);
                         if (counted && count != item.counterLogged) {
+                            const uint32_t before = item.counterLogged;
                             item.counterLogged = count;
-                            vh::log("Game sync: %u standout vehicles in the game's compendium (%s)", count,
-                                    statBaselineDone ? "one more" : "at load: those are not placed");
+                            if (!statBaselineDone || before == 0xFFFFFFFFu) {
+                                vh::log("Game sync: %u standout vehicles in the game's compendium (at load: those are not placed)", count);
+                            } else if (count > before && count - before <= lmap::counterMostAtOnce(item.kind)) {
+                                vh::log("Game sync: %u standout vehicles in the game's compendium (%u more: looking for %s around the player)",
+                                        count, count - before, count - before == 1 ? "it" : "them");
+                            } else {
+                                vh::log("Game sync: %u standout vehicles in the game's compendium (it was %u: taken for another save, nothing ticked)",
+                                        count, before);
+                            }
                         }
                     }
-                    if (counted && item.counter.next(count) && tel.valid) {
-                        const size_t keep = std::min<size_t>(recentPath.size(), lmap::counterReach(item.kind).seconds);
-                        std::vector<std::pair<double, double>> lastPoints(recentPath.end() - keep, recentPath.end());
-                        lastPoints.emplace_back(tel.wx, tel.wy);
-                        g_bridge.pushFoundAt(item.hash, tel.wx, tel.wy, std::move(lastPoints));
+                    const uint32_t rose = counted ? item.counter.rise(count, lmap::counterMostAtOnce(item.kind)) : 0;
+                    if (rose > 0 && tel.valid) {
+                        const size_t keep = std::min<size_t>(recentPath.size(), lmap::counterTrailSeconds(item.kind, rose));
+                        const std::vector<std::pair<double, double>> lastPoints = [&] {
+                            std::vector<std::pair<double, double>> points(recentPath.end() - keep, recentPath.end());
+                            points.emplace_back(tel.wx, tel.wy);
+                            return points;
+                        }();
+                        // One find per vehicle: each takes the nearest marker still unticked
+                        for (uint32_t find = 0; find < rose; ++find) g_bridge.pushFoundAt(item.hash, tel.wx, tel.wy, lastPoints);
                     }
                     continue;
                 }
@@ -991,6 +1122,7 @@ void scriptLoop() {
                 statCursor = 0;
                 statBaselineDone = true;
                 statResumeMs = nowMs + 3000;  // a stunt must be seen while the player is still near
+                resyncStatDone = true;
             }
         }
 
@@ -1163,8 +1295,7 @@ void scriptLoop() {
             catalogShown = true;
             catalogActive = true;
             catalogEndMs = GetTickCount64() + 300000;
-            for (auto& b : blips) removeLiveBlip(b);
-            blips.clear();
+            g_blips.retireAll();
             const float z = static_cast<float>(tel.wz);
             for (size_t i = 0; i < catalogNames.size() && i < 48; ++i) {
                 const int ring = static_cast<int>(i / 12);
@@ -1183,7 +1314,7 @@ void scriptLoop() {
                 const bool isStyle = name.rfind("blip_style_", 0) == 0;
                 const int handle = vh::invoke<int>(ID_BLIP_ADD_FOR_COORDS,
                                                    static_cast<uint64_t>(isStyle ? joaat(name) : defaultStyle), pos);
-                const bool exists = blipExists(handle);
+                const bool exists = handle != 0;
                 if (exists && !isStyle && hasBlipSprite) {
                     vh::invoke<void>(ID_SET_BLIP_SPRITE, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
                                      static_cast<uint64_t>(joaat(name)), spriteFlag);
@@ -1192,52 +1323,36 @@ void scriptLoop() {
                     vh::invoke<void>(ID_SET_BLIP_LABEL_KEY, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
                                      static_cast<uint64_t>(label));
                 }
-                if (exists) catalogHandles.push_back(handle);
+                if (exists) g_blips.track(i, 0, pos, handle);
                 vh::log("Minimap catalog: ring %d (%.0f m), %d o'clock: %s flag=%llu label=%08X -> handle=%d exists=%d",
                         ring + 1, radius, clock == 0 ? 12 : clock, name.c_str(),
                         static_cast<unsigned long long>(spriteFlag), label, handle, exists ? 1 : 0);
             }
         }
         if (catalogActive && GetTickCount64() >= catalogEndMs) {
-            for (int handle : catalogHandles) {
-                if (blipExists(handle)) removeBlip(handle);
-            }
-            catalogHandles.clear();
+            g_blips.retireAll();
             catalogActive = false;
             blipSeenVersion = ~0ull;  // redraw the usual blips at once
-            vh::log("Minimap catalog: removed");
+            vh::log("Minimap catalog: cleanup requested");
         }
 
         // 6b. Usual blips on the nearest uncollected markers
-        if (hasBlips && !blipFailed && !catalogActive && pedValidTicks > 120 && !tel.screenFadedOut &&
-            g_bridge.takeMinimapTargets(blipSeenVersion, blipTargets)) {
+        if constexpr (lmap::kViseMayComeLater) lookForVise();
+        const bool canUpdate = hasBlips && tel.valid && !tel.screenFadedOut;
+        const bool newTargets = canUpdate && !catalogActive && pedValidTicks > 120 &&
+                                g_bridge.takeMinimapTargets(blipSeenVersion, blipTargets);
+        if (newTargets) g_blips.refresh(blipTargets);
+        if (canUpdate) g_blips.retryRemovals();
+        if (newTargets && !blipFailed) {
             const float z = static_cast<float>(tel.wz);
-            std::vector<bool> targetDone(blipTargets.size(), false);
-            for (auto& b : blips) {
-                b.keep = false;
-                // A blip the game dropped by itself (another save loaded) is simply forgotten
-                if (!blipExists(b.handle)) {
-                    removeLiveBlip(b);
-                    continue;
-                }
-                for (size_t i = 0; i < blipTargets.size(); ++i) {
-                    if (!targetDone[i] && blipTargets[i].id == b.targetId) {
-                        targetDone[i] = true;
-                        b.keep = true;
-                        break;
-                    }
-                }
-                if (!b.keep) removeLiveBlip(b);
-            }
-            blips.erase(std::remove_if(blips.begin(), blips.end(), [](const LiveBlip& b) { return b.handle == 0; }),
-                        blips.end());
-            for (size_t i = 0; i < blipTargets.size(); ++i) {
-                if (targetDone[i]) continue;
-                const auto& target = blipTargets[i];
+            for (const auto& target : blipTargets) {
+                if (g_blips.occupied(target.markerId)) continue;
                 const vh::Vector3 pos{static_cast<float>(target.wx), static_cast<float>(target.wy), z, 0.0f};
                 uint32_t style = target.style != 0 ? target.style : defaultStyle;
                 // Under VISE, a style of the mod's own that draws its icon
-                const uint32_t ownStyle = target.icon ? g_viseIcons.styleFor(target.iconName, *target.icon) : 0u;
+                const uint32_t ownStyle = target.icon
+                    ? g_viseIcons.styleFor(target.iconName, *target.icon, [](uint32_t own) { return g_blips.usesStyle(own); })
+                    : 0u;
                 if (target.icon && !ownStyle && g_viseIcons.lastError() != viseLoggedError) {
                     viseLoggedError = g_viseIcons.lastError();
                     vh::log("Minimap blips: VISE: %s; the game's icon instead", viseLoggedError.c_str());
@@ -1248,7 +1363,6 @@ void scriptLoop() {
                 if (target.radius > 0.0f && hasBlipRadius) {
                     area = vh::invoke<int>(ID_BLIP_ADD_FOR_RADIUS, static_cast<uint64_t>(kSearchAreaStyle), pos,
                                            target.radius, static_cast<uint64_t>(0));
-                    if (!blipExists(area)) area = 0;
                     if (!blipRadiusLogged) {
                         blipRadiusLogged = true;
                         vh::log("Minimap blips: search circle of %.0f m at (%.0f, %.0f) -> handle=%d", target.radius, pos.x,
@@ -1256,12 +1370,13 @@ void scriptLoop() {
                     }
                 }
                 int handle = vh::invoke<int>(ID_BLIP_ADD_FOR_COORDS, static_cast<uint64_t>(style), pos);
-                bool exists = blipExists(handle);
-                if (!exists && style != defaultStyle) {
+                if (!handle && style != defaultStyle) {
                     // A style this build does not know: fall back to the default one
                     handle = vh::invoke<int>(ID_BLIP_ADD_FOR_COORDS, static_cast<uint64_t>(defaultStyle), pos);
-                    exists = blipExists(handle);
                 }
+                // Track even a lone circle so it can be retired if both styles failed.
+                g_blips.track(target.markerId, target.id, pos, handle, area, ownStyle);
+                const bool exists = handle != 0;
                 const bool setSprite = exists && !ownStyle && target.sprite != 0 && hasBlipSprite;
                 if (setSprite) {
                     vh::invoke<void>(ID_SET_BLIP_SPRITE, static_cast<uint64_t>(static_cast<uint32_t>(handle)),
@@ -1285,16 +1400,14 @@ void scriptLoop() {
                             target.label, ownStyle ? " icon=" : "", ownStyle ? target.iconName.c_str() : "");
                 }
                 if (!exists) {
-                    if (area) removeBlip(area);
                     blipFailed = true;
                     vh::log("Minimap blips: the game refused the blip, feature stopped for this session");
                     break;
                 }
-                blips.push_back({handle, target.id, true, area});
             }
         }
 
-        g_bridge.liveBlips.store(static_cast<int>(blips.size()), std::memory_order_relaxed);
+        g_bridge.liveBlips.store(catalogActive ? 0 : g_blips.liveCount(), std::memory_order_relaxed);
         vh::wait(0);
     }
 

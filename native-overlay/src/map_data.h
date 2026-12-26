@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <vector>
 #include "config.h"
+#include "marker_edits.h"
 
 namespace lmap {
 
@@ -69,6 +70,10 @@ struct Marker {
     double ty = 0.0;
     double wx = 0.0;       // calibrated game world coords
     double wy = 0.0;
+    double ox = 0.0, oy = 0.0;  // the data's own place; wx, wy are the corrected one when moved
+    bool moved = false;
+    float oz = 0.0f;            // moved: the height the player stood at there
+    std::wstring wnoteOwn;      // the player's own note, shown in place of the guide's text
     // Mirror of ProgressStore::isCollected(progressKey), kept in sync at every
     // progress mutation (load, toggleCollected, markCollectedKeys,
     // recountCollected) so per-frame render paths never hash the key string.
@@ -77,10 +82,12 @@ struct Marker {
     bool revealed = false;
 
     const std::wstring& displayTitle() const { return wtitleLocal.empty() ? wtitle : wtitleLocal; }
-    const std::wstring& displayDescription() const { return wdescLocal.empty() ? wdesc : wdescLocal; }
+    const std::wstring& displayDescription() const { return !wnoteOwn.empty() ? wnoteOwn : guideText(); }
+    const std::wstring& guideText() const { return wdescLocal.empty() ? wdesc : wdescLocal; }
 };
 
 struct Dataset {
+    static constexpr int kGridN = 64;
     MapSource source = MapSource::Gamersky;
     bool loaded = false;
     std::vector<CategoryGroup> groups;
@@ -88,10 +95,12 @@ struct Dataset {
     std::unordered_map<int, int> catIdToIndex;
     std::vector<RegionLabel> regions;
     std::vector<Marker> markers;
+    std::vector<int> grid[kGridN * kGridN];
 
     // World-space grid over marker wx/wy, built once at load. The native map
     // renders in world coordinates, so its per-frame culling queries this
-    // grid instead of scanning every marker.
+    // grid instead of scanning every marker (the tx/ty grid above serves
+    // tile-space queries).
     static constexpr double kWorldCellMeters = 512.0;
     double worldGridMinX = 0.0;
     double worldGridMinY = 0.0;
@@ -104,6 +113,7 @@ struct Dataset {
     void setAllCategories(bool enabled);
     void toggleGroup(int groupIdx);
     void recountCollected(const ProgressStore& progress);
+    void queryRect(double minTx, double minTy, double maxTx, double maxTy, std::vector<int>& outIndices) const;
     void buildWorldGrid();
     void queryWorldRect(double minWx, double minWy, double maxWx, double maxWy, std::vector<int>& outIndices) const;
 };
@@ -133,6 +143,12 @@ public:
     bool reveal(const MarkerRef& ref);
 
     bool loadAll(const std::filesystem::path& baseDir);
+
+    // The player's own changes (marker_edits.h) over the data: all of them, or one marker's. False: no such marker
+    static constexpr double kMaxMoveM = 2000.0;  // farther: a file changed by hand, or damaged
+    void applyEdits(const MarkerEdits& edits);
+    bool applyEdit(const std::string& key, const MarkerEdit* edit);
+    MarkerRef refOf(const std::string& key) const;
 
     // The districts of the progress by district (data/districts.txt): each groups places of MapGenie, and a
     // marker counted in the game's 100% belongs to the one of the nearest place.
@@ -208,6 +224,9 @@ public:
     bool saveProgress(int tries = 6);
     // Goes back to a copy (ProgressStore::restore), markers and counts included
     bool restoreProgress(const ProgressCopy& copy, const std::string& stamp);
+    // Resync to the loaded save (#26): unticks these markers. The progress as it was is kept first, as before
+    // a restoration, so the player can go back to it. Returns how many were unticked, -1 if nothing could be written.
+    int resyncProgress(const std::vector<std::string>& untick, const std::string& stamp);
     // Called every few seconds: writes what an earlier save could not
     void retryProgressSave();
     bool isCollected(const MarkerRef& ref) const;
@@ -215,6 +234,8 @@ public:
     // empty if none. outDist receives its distance.
     std::string nearestUncollectedKey(const std::vector<std::string>& keys, double wx, double wy,
                                       double maxDist, double* outDist = nullptr);
+    // The marker shown from that source nearest to (wx, wy) within maxDist metres, collected or not
+    MarkerRef nearestMarker(MapSource source, double wx, double wy, double maxDist) const;
     // The same along a path: the uncollected marker nearest to any of its points (a base jump is
     // reported at the landing, its marker is the take-off). Empty path or nothing in range: empty.
     std::string nearestUncollectedKeyAlong(const std::vector<std::string>& keys,
@@ -294,8 +315,9 @@ private:
     bool m_presetsLocked = false;
     bool m_filtersLocked = false;
     std::vector<std::string> m_otherFilterLines;  // filters.txt lines of categories not loaded, written back as read
-    std::unordered_map<std::string, MarkerRef> m_keyIndex;  // built on first use
-    void ensureKeyIndex();
+    static bool setEdit(Marker& m, const MarkerEdit* edit);  // true: its place changed
+    mutable std::unordered_map<std::string, MarkerRef> m_keyIndex;  // built on first use
+    void ensureKeyIndex() const;
 };
 
 }  // namespace lmap

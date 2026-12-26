@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <sub>Versión 1.39 · build del juego <code>1794606036</code> · VODKA + ViceHook o VISE · mod de <b>Dimouch-Mod</b><br>
+  <sub>Versión 1.44 · build del juego <code>1794606036</code> · VODKA + ViceHook o VISE · mod de <b>Dimouch-Mod</b><br>
   Continuación no oficial de LeonidaInteractiveMap 1.0.0 (<a href="#licencias-y-créditos">créditos</a>)</sub>
 </p>
 
@@ -40,6 +40,7 @@ Un plugin `.asi` que muestra los coleccionables y los lugares de interés **en e
 - 💯 **Pestaña «100%»:** lo que cuenta el juego, línea por línea, y lo que aún te falta.
 - 🏙️ **Progreso por barrio:** 29 barrios, el porcentaje de cada uno y un recorrido por lo que falta en él.
 - ↩️ **Restaurar el progreso:** una copia por día de juego, que se recupera con dos clics en los ajustes.
+- 🔁 **Ajustar a la partida cargada:** ¿partida nueva o más antigua? Un botón en los ajustes quita las marcas que esa partida no tiene.
 - 📍 **Minimapa:** los objetos más cercanos que te faltan, con los iconos del juego o los del mod. Se activa en el menú.
 - 🔎 **Filtros, búsqueda, plantillas propias** y teletransporte, todo en el menú dentro del juego.
 - 🧭 **Ruta y recorrido:** el GPS del juego hasta el objeto más cercano, o un recorrido por los 10 más cercanos, parada a parada.
@@ -77,7 +78,7 @@ El mod está probado con ViceHook 0.10.0 y 0.3.3.
 <summary><b>Actualizar, comprobar, desinstalar, VISE</b></summary>
 
 - **Con VISE** (recomendado): copia los mismos archivos en la carpeta `plugins` en lugar de `mods`. El registro es entonces `vise.log`, junto a `vodka.exe`; las líneas del mod empiezan por `[ViceHook] [LeonidaMap]`. Probado con VISE 0.9.1.
-- **Comprobar que funciona:** en `mods\ViceHook.log` aparece una línea `Initializing LeonidaNativeMap v1.39`.
+- **Comprobar que funciona:** en `mods\ViceHook.log` aparece una línea `Initializing LeonidaNativeMap v1.44`.
 - **Actualizar:** cierra el juego y sustituye `LeonidaNativeMap.asi` y las carpetas `data` e `icons`. Conserva `LeonidaNativeMap.ini`, `filters.txt`, `presets.txt`, `progress.json` y `learned_items.txt`. Ahí están tus ajustes, filtros, plantillas, tu progreso y las asociaciones aprendidas.
 - **Un solo mod de mapa a la vez:** quita `LeonidaMap.asi` (la versión original) y las copias antiguas de este mod con otro nombre. Si no, se cargarían también.
 - **Tu progreso** está en `LeonidaMap\progress.json`, con una copia de seguridad al lado (`progress.json.bak`). Para empezar de cero, cierra el juego y borra los dos.
@@ -128,6 +129,7 @@ Abre el mapa y pulsa `N`. En los ajustes, en «Idioma / Language», elige **Espa
 - **Configuración al abrir el mapa por primera vez:** idioma, marcadores, primer filtro, minimapa, sonido. Puedes volver a abrirla desde los ajustes.
 - **En el mapa de pausa:** más de 4.000 marcadores de MapGenie, más los de Gamersky. Quedan bien colocados también en formato ultrapanorámico. Al pasar por encima aparece una ficha con título, lugar, distancia y estado, **con el ratón o con el círculo de selección del mando**. Con el mando: **mantén Y/△** para marcar como encontrado el objeto de la ficha, **mantén X/□** para teletransportarte allí (fuera de los iconos del juego, X también pone un marcador del juego; una pulsación corta de X lo quita).
 - **Filtros y plantillas:** los filtros se conservan hasta la siguiente sesión. Puedes guardar con un nombre hasta ocho combinaciones propias.
+- **Registros (desactivados de serie):** con el ajuste «Registros (foto y posición de los hallazgos)» activado, por cada objeto que recoges el mod guarda unas fotos del juego y tu posición. La ficha las muestra después, y el marcador pasa a donde estaba de verdad el objeto. Todo queda en tu PC (`LeonidaMap\releves`), no se envía nada. Las fotos necesitan Windows 11. Con «Editar la nota» escribes tu propia nota.
 - **Ruta y recorrido:** `U` pone el destino del juego, con su ruta GPS, en el objeto más cercano que te falta según tus filtros (en el mapa: en el punto bajo el cursor). Cuando lo encuentras, el destino salta al siguiente de su categoría. `Mayús` + `U` empieza un recorrido por los 10 objetos más cercanos (de 5 a 20); el destino avanza solo cuando encuentras el objeto o cuando estuviste cerca y sigues adelante. Las dos cosas se pueden hacer también con los botones de la ficha con el menú abierto. Con VISE 0.9.8 o más reciente, la ruta y el recorrido tienen su propio trazado, dibujado como el de una misión: tu destino sigue siendo tuyo y los dos se muestran a la vez (`route_slot=0` en el `.ini`: como antes).
 - **Menú de mando:** R3 + cruceta abajo abre en el juego (no en el mapa de pausa) un pequeño menú: tu progreso, el objeto más cercano (o la parada del recorrido) y cuántos faltan en 200 m a la redonda; ruta, recorrido y teletransporte al más cercano, para todos los filtros o una categoría; longitud del recorrido; círculo de búsqueda; marcar como encontrado; y la sección **Pantalla** (iconos en el mapa, modo del minimapa hasta «Nada», mostrar u ocultar los objetos encontrados). Arriba y abajo para elegir, izquierda y derecha para cambiar, A/✕ confirma, B/○ sale. Mientras está abierto, le quita sus botones al juego; en el coche, la conducción sigue siendo del juego. La combinación de botones se cambia en los ajustes (sección Teclas); `pad_menu=0` en el `.ini` lo desactiva.
 - **Círculo de búsqueda (sin spoilers):** ajuste «Círculo de búsqueda» (sección En el mapa, o en el menú de mando): 25, 50, 100 o 150 m. Cada objeto aún no encontrado aparece solo como un círculo que lo contiene, siempre el mismo; el objeto nunca está en el centro. La ruta, el recorrido, el teletransporte y el minimapa apuntan al círculo; la ficha oculta el texto de la guía. ¿Te has atascado? «Mostrar el lugar exacto», en la ficha o en el menú de mando.
@@ -143,7 +145,7 @@ Abre el mapa y pulsa `N`. En los ajustes, en «Idioma / Language», elige **Espa
 - **Contador de colección:** un panel que muestra por grupo lo que aún falta. Con el menú abierto, lo mueves con el ratón.
 - **Sincronización con el juego:** lo que el juego da por encontrado se marca, si quieres con un sonido corto. El mod nunca quita una marca.
 - **Iconos en el minimapa:** el juego muestra los **5, 10 o 20 objetos más cercanos que te faltan** en 300 m a la redonda. Al principio está **desactivado**.
-- **Con VISE (recomendado):** los iconos del juego muestran los iconos del mod en tu tema, en el minimapa y en el mapa grande. Los dibuja el propio juego, así que no se desplazan. Pon «Minimapa» en «Juego (iconos mod)». Hasta 40 familias por sesión; `vise_icons=0` en el `.ini` mantiene los iconos del juego. La ficha del juego sobre un icono del mod muestra el nombre del objeto (`blip_names=0`: «Pick-up», el texto del juego).
+- **Con VISE (recomendado):** los iconos del juego muestran los iconos del mod en tu tema, en el minimapa y en el mapa grande. Los dibuja el propio juego, así que no se desplazan. Pon «Minimapa» en «Juego (iconos mod)». Puedes cambiar de tema durante la partida; `vise_icons=0` en el `.ini` mantiene los iconos del juego. La ficha del juego sobre un icono del mod muestra el nombre del objeto (`blip_names=0`: «Pick-up», el texto del juego).
 - **O los iconos del mod:** pon «Minimapa» en «Mod». Entonces el mod dibuja sus propios iconos en tu tema. Pon también «Tamaño del minimapa del juego» igual que en el juego. Es **experimental**: si los iconos se desplazan demasiado, vuelve a «Juego».
 
 <p align="center">
@@ -155,8 +157,8 @@ Abre el mapa y pulsa `N`. En los ajustes, en «Idioma / Language», elige **Espa
 
 Según el tipo, el juego dice exactamente qué objeto has encontrado, solo que has encontrado uno, o nada. En resumen:
 
-- **Solo, también lo encontrado antes del mod:** tarjetas coleccionables, flamencos, intercambio de libros, doblones, armas únicas, operaciones ilegales, acrobacias, atracos, drones, desafíos de carreras, galerías de tiro.
-- **Solo, pero a partir de ahora:** revistas, libros y cómics, arte urbano, relojes, meteoritos, saltos BASE, meditación, cajeros arrancables, laboratorios, vehículos destacados (al escanearlos).
+- **Solo, también lo encontrado antes del mod:** tarjetas coleccionables, flamencos, intercambio de libros, doblones, armas únicas, operaciones ilegales, acrobacias, atracos, drones, desafíos de carreras, galerías de tiro, lugares de WAiNK, descubrimientos submarinos, canastas, casi todo el arte urbano, estilos y tatuajes de revistas.
+- **Solo, pero a partir de ahora:** revistas, libros y cómics, relojes, meteoritos, saltos BASE, meditación, cajeros arrancables, laboratorios, vehículos destacados (al escanearlos).
 - **A mano:** cajeros normales, contactos, vehículos excepcionales y el resto.
 
 Las excepciones están en la tabla.
@@ -171,7 +173,8 @@ Las excepciones están en la tabla.
 | Operaciones ilegales (40) y sus cajas fuertes (40) | ✅ para los lugares que el juego da por completados | ✅ automático |
 | Variantes de armas únicas (98) | ✅ si el arma está en el inventario del personaje que juegas | ✅ al obtenerla |
 | Revistas, libros y cómics | ✋ a mano | ✅ con el contador del juego, el más cercano en 60 m a la redonda |
-| Arte urbano de Ahol, relojes, meteoritos, resto de canastas, tatuajes y estilos de revistas, lugares de WAiNK, descubrimientos submarinos, objetos sin nombre | ✋ a mano. Excepciones: un tipo encontrado por completo (arte urbano, relojes, tatuajes, estilos de Lucia, cuatro series de tarjetas) y los objetos que el mod ya ha reconocido alguna vez | ✅ el más cercano en 60 m a la redonda |
+| Lugares de WAiNK, descubrimientos submarinos, canastas, estilos de Jason; casi todos: arte urbano de Ahol (103 de 112), estilos de Lucia (13 de 15), tatuajes (13 de 17) | ✅ al cargar la partida | ✅ automático |
+| El resto de esos tipos, relojes, meteoritos, objetos sin nombre | ✋ a mano. Excepciones: un tipo encontrado por completo (arte urbano, relojes, tatuajes, estilos de Lucia, cuatro series de tarjetas) y los objetos que el mod ya ha reconocido alguna vez | ✅ el más cercano en 60 m a la redonda |
 | Acrobacias: saltos acrobáticos, bajo el puente, vuelos a filo de navaja (372) | ✅ al cargar la partida | ✅ automático |
 | Saltos BASE (25) | ✋ a mano, salvo si están todos hechos | ✅ el punto de salto más cercano a tu camino de los dos últimos minutos |
 | Lugares de meditación | ✋ a mano | ✅ el más cercano en 60 m a la redonda |
@@ -208,6 +211,22 @@ Tras un hallazgo puede tardar desde unos segundos hasta un minuto. Quédate cerc
 | Otros mods | usado con Kerosene y Dispatch Life, sin conflictos. Teclas compartidas con TrueKeys, ver más arriba |
 
 Con otro build, la visualización en el mapa, la sincronización y los iconos del minimapa se desactivan solos.
+
+### Mods probados juntos
+
+Funcionaron con el mapa en la misma partida, sin errores en el registro de VISE (26 de diciembre de 2026, mapa 1.44). Haz clic en un nombre para abrir la página del mod.
+
+| Mod | Versión probada | Para qué sirve |
+|---|---|---|
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.1 | Ejecuta el juego |
+| [VISE](https://github.com/letilav0/VISE) | 1.0.1 | Hace funcionar los demás mods |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Menú de opciones y trucos |
+| [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Casas, coches y negocios que se compran desde el teléfono |
+| [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Primera persona con el mando |
+| [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Logros dentro del juego |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | Spotify como emisora en la rueda de radio |
+
+[Ajustes para evitar conflictos (en inglés)](docs/MODS-COMPATIBLES.md#english)
 
 ## Privacidad y seguridad
 

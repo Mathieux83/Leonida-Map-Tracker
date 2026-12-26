@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <unordered_set>
 
 namespace lmap {
 
@@ -314,6 +315,55 @@ void GameSyncResolver::resolve(const GameItemMap& map, const std::vector<uint32_
             outKeys.insert(outKeys.end(), setIt->second.progressKeys.begin(), setIt->second.progressKeys.end());
         }
     }
+}
+
+std::vector<std::string> resyncUnticks(const GameItemMap& map, const std::vector<uint32_t>& found,
+                                       const std::vector<uint32_t>& notFound, const LearnedItems* learned,
+                                       const std::vector<std::string>& keep) {
+    const std::unordered_set<uint32_t> foundSet(found.begin(), found.end());
+    const std::unordered_set<uint32_t> missing(notFound.begin(), notFound.end());
+    const std::unordered_set<std::string> kept(keep.begin(), keep.end());
+    std::unordered_set<std::string> out;
+    auto untick = [&](const std::string& key) {
+        if (!key.empty() && kept.find(key) == kept.end()) out.insert(key);
+    };
+    for (uint32_t hash : notFound) {
+        if (foundSet.count(hash)) continue;  // asked twice, found once: found
+        const GameItem* item = map.find(hash);
+        if (!item || item->kind == 'n' || item->kind == 'k' || isCounterKind(item->kind)) continue;
+        if (isPoolKind(item->kind)) {
+            const auto* pool = map.pool(item->progressKey);
+            const std::string* key = learned ? learned->find(hash) : nullptr;
+            if (key && pool && std::find(pool->begin(), pool->end(), *key) != pool->end()) untick(*key);
+            continue;
+        }
+        if (isSetKind(item->kind)) {
+            auto setIt = map.sets().find(item->progressKey);
+            if (setIt != map.sets().end()) for (const auto& key : setIt->second.progressKeys) untick(key);
+            continue;
+        }
+        untick(item->progressKey);
+        if (const auto* with = map.companions(item->progressKey)) for (const auto& key : *with) untick(key);
+    }
+    // Position pools: every id answered, none found, and nothing else that could tick their markers
+    struct PoolState { size_t items = 0, answeredMissing = 0; bool other = false; };
+    std::unordered_map<std::string, PoolState> pools;
+    for (const auto& item : map.items()) {
+        if (isPoolKind(item.kind)) {
+            PoolState& p = pools[item.progressKey];
+            ++p.items;
+            if (!foundSet.count(item.hash) && missing.count(item.hash)) ++p.answeredMissing;
+        } else if (item.kind == 'n' || isCounterKind(item.kind)) {
+            pools[item.progressKey].other = true;
+        }
+    }
+    for (const auto& [name, p] : pools) {
+        if (p.other || p.items == 0 || p.answeredMissing != p.items) continue;
+        if (const auto* markers = map.pool(name)) for (const auto& key : *markers) untick(key);
+    }
+    std::vector<std::string> keys(out.begin(), out.end());
+    std::sort(keys.begin(), keys.end());
+    return keys;
 }
 
 const GameItem* GameItemMap::find(uint32_t hash) const {

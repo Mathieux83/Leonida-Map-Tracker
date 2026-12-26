@@ -68,7 +68,6 @@ Microsoft::WRL::ComPtr<ID2D1Bitmap> IconAtlasManager::loadBitmapFromFile(
 }
 
 bool loadPictureRgba(const std::filesystem::path& path, std::vector<uint8_t>& rgba, int& width, int& height) {
-#ifdef _MSC_VER
     std::error_code ec;
     if (!std::filesystem::exists(path, ec)) return false;
     Microsoft::WRL::ComPtr<IWICImagingFactory> wic;
@@ -94,10 +93,6 @@ bool loadPictureRgba(const std::filesystem::path& path, std::vector<uint8_t>& rg
     width = static_cast<int>(w);
     height = static_cast<int>(h);
     return true;
-#else
-    (void)path; (void)rgba; (void)width; (void)height;
-    return false;
-#endif
 }
 
 }  // namespace lmap

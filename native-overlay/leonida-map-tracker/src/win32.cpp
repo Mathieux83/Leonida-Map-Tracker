@@ -307,6 +307,7 @@ BOOL FreeLibrary(HMODULE) { return TRUE; }
 HMODULE GetModuleHandleW(LPCWSTR name) {
     if (!name) return reinterpret_cast<HMODULE>(&g_modulePath);
     if (_wcsicmp(name, L"ViceHook.dll") == 0) return lmap_pv::viceHookModule();
+    if (_wcsicmp(name, L"vise_core.dll") == 0) return lmap_pv::viseModule();
     return nullptr;  // no frame generation library, no Wine's ntdll
 }
 
@@ -331,6 +332,7 @@ DWORD GetModuleFileNameW(HMODULE module, LPWSTR out, DWORD size) {
 }
 
 FARPROC GetProcAddress(HMODULE module, LPCSTR name) {
+    if (module && name && lmap_pv::isViseModule(module)) return lmap_pv::viseProc(name);
     if (module != lmap_pv::viceHookModule() || !name) return nullptr;
     return lmap_pv::viceHookProc(name);
 }

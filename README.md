@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <sub>Version 1.39 · build du jeu / game build <code>1794606036</code> · VODKA + ViceHook ou/or VISE · par / by <b>Dimouch-Mod</b><br>
+  <sub>Version 1.44 · build du jeu / game build <code>1794606036</code> · VODKA + ViceHook ou/or VISE · par / by <b>Dimouch-Mod</b><br>
   Version dérivée, non officielle, de LeonidaInteractiveMap 1.0.0 (<a href="#licences-and-credits">crédits</a>) · <i>Unofficial derivative, not maintained by the original authors</i></sub>
 </p>
 
@@ -85,10 +85,11 @@ Un plugin `.asi` qui pose les objets à collectionner et les points d'intérêt 
 <summary><b>Mise à jour, vérification, désinstallation, VISE</b></summary>
 
 - **Avec VISE** (conseillé) : copier les mêmes éléments dans le dossier `plugins` au lieu de `mods`. Le journal est alors `vise.log`, à côté de `vodka.exe`, où les lignes du mod commencent par `[ViceHook] [LeonidaMap]`. Testé avec VISE 0.9.1.
-- **Vérifier que ça marche** : `mods\ViceHook.log` doit contenir une ligne `Initializing LeonidaNativeMap v1.39`.
+- **Vérifier que ça marche** : `mods\ViceHook.log` doit contenir une ligne `Initializing LeonidaNativeMap v1.44`.
 - **Mise à jour** : jeu fermé, remplacer `LeonidaNativeMap.asi` et les dossiers `data` et `icons` (une langue ajoutée par vous et pas encore intégrée au mod est à recopier ensuite dans `data\lang`). Garder `LeonidaNativeMap.ini`, `filters.txt`, `presets.txt`, `progress.json` et `learned_items.txt` : ce sont vos réglages, vos filtres et préréglages, votre progression et les correspondances apprises en jeu.
 - **Un seul mod de carte à la fois** : si `LeonidaMap.asi` (édition d'origine) est dans `mods`, le retirer. Même chose pour une ancienne copie du mod gardée sous un autre nom en `.asi` : elle serait lancée aussi.
 - **Votre progression** est dans `LeonidaMap\progress.json`, avec une copie de secours à côté (`progress.json.bak`). Pour repartir de zéro, supprimer les deux, jeu fermé. Le dossier `LeonidaMap\backups` garde en plus une copie par jour de jeu (les cinq dernières) : pour revenir à l'une d'elles, **Réglages > Synchronisation avec le jeu > Restaurer ma progression** (deux clics sur la copie). La progression remplacée reste dans cette liste. À la main, jeu fermé : copier la copie à la place de `progress.json`.
+- **Nouvelle partie ou sauvegarde plus ancienne** : **Réglages > Synchronisation avec le jeu > Recaler sur la sauvegarde chargée** (deux clics) relit ce que le jeu sait de la partie chargée et décoche ce qu'elle n'a pas trouvé. Les kits d'armes et ce que le jeu ne donne que par un nombre (véhicules remarquables, distributeurs) restent cochés. L'état d'avant reste dans **Restaurer ma progression**.
 - **Désinstaller** : supprimer `LeonidaNativeMap.asi` et le dossier `LeonidaMap`.
 
 </details>
@@ -128,6 +129,11 @@ Un plugin `.asi` qui pose les objets à collectionner et les points d'intérêt 
   <br><sub>Le menu dans ses quatre thèmes : Néon, Arcade, Stickers et Braise (dessiné par le mod hors du jeu).</sub>
 </p>
 
+#### 📷 Relevés : photo et vraie place des objets
+- **Éteints par défaut.** À allumer dans Réglages > Synchronisation avec le jeu > « Relevés (photo et position des objets) ». À chaque objet ramassé, le mod garde quelques photos du jeu et votre position. La fiche montre ensuite ces photos, et le marqueur se place là où l'objet était vraiment.
+- **Tout reste sur votre PC**, dans `LeonidaMap\releves` : rien n'est envoyé. 1 Go de photos au plus. Les photos demandent Windows 11 ; sous Windows 10 et PengVIn, seules les positions sont notées.
+- **Votre note** : « Modifier la note », dans la fiche, réécrit son texte, relevés allumés ou non.
+
 #### 🧭 Itinéraire et tournée
 - **Itinéraire** (`U`) : en jeu, le mod pose la destination du jeu, avec son trajet GPS, sur l'objet non trouvé le plus proche de vos filtres ; sur la carte, sur le point survolé. Dès que l'objet est trouvé, la destination passe au plus proche restant de sa catégorie. Avec VISE 0.9.8 ou plus récent, l'itinéraire et la tournée ont leur propre tracé, comme celui d'une mission : votre destination reste la vôtre, et les deux s'affichent côte à côte (`route_slot=0` dans le `.ini` : comme avant).
 - **Tournée** (`Maj` + `U`) : les 10 objets les plus proches (de 5 à 20), et à chaque arrêt le plus proche des arrêts restants. La destination avance toute seule quand l'objet est trouvé, ou quand vous êtes passé tout près puis repartis ; « Tournée finie ! » au bout.
@@ -139,6 +145,7 @@ Un plugin `.asi` qui pose les objets à collectionner et les points d'intérêt 
 - **Itinéraire**, **tournée** et **téléportation** vers le plus proche, pour tous vos filtres ou une seule catégorie ; longueur de la tournée ; cercle de recherche ; marquer comme trouvé.
 - **Affichage** : cacher les icônes sur la carte, changer la mini-carte (jusqu'à « Rien »), cacher les objets trouvés.
 - Menu ouvert, ses boutons sont retirés au jeu ; en voiture, la conduite reste au jeu. Le raccourci se change dans les réglages (section Touches) ; `pad_menu=0` dans le `.ini` le coupe.
+- Sous Windows, si la carte se fige avec une manette virtuelle, ajoutez `playstation_hid=0` dans la section `[overlay]` de `LeonidaNativeMap.ini`. La détection directe des DualShock 4 et DualSense est activée par défaut. XInput et ViceHook restent disponibles.
 
 #### 🙈 Cercle de recherche (sans rien dévoiler)
 - Réglage « Cercle de recherche » (section Sur la carte, ou menu à la manette) : 25, 50, 100 ou 150 m. Chaque objet pas encore trouvé n'est montré que par un cercle qui le contient, toujours le même ; l'objet n'est jamais au milieu.
@@ -182,7 +189,7 @@ Le mod demande au jeu lui-même ce que vous avez trouvé, sans autre plugin. Ce 
 - Un objet ramassé ou coché perd son repère, et le suivant le plus proche en reçoit un.
 - Sur la grande carte, la **fiche du jeu** donne le **nom de l'arme** pour les variantes d'armes (par exemple « 1922 L'argenté »), « Pick-up » pour le reste.
 - Réglage « Repères sur la mini-carte » dans le menu, **désactivé par défaut**.
-- **Avec VISE (conseillé)** : les repères du jeu prennent les icônes du mod, dans le thème choisi, sur la mini-carte et sur la grande carte. C'est le jeu qui les dessine : elles ne se décalent pas, et le sélecteur de la carte les prend comme les siennes. Réglage « Mini-carte » sur « Repères du jeu (icônes du mod) ». Jusqu'à 40 familles différentes par partie, l'icône du jeu au-delà ; `vise_icons=0` dans le `.ini` garde les icônes du jeu. La petite fiche du jeu sur un repère du mod donne le nom de l'objet (`blip_names=0` : « Pick-up », le texte du jeu).
+- **Avec VISE (conseillé)** : les repères du jeu prennent les icônes du mod, dans le thème choisi, sur la mini-carte et sur la grande carte. C'est le jeu qui les dessine : elles ne se décalent pas, et le sélecteur de la carte les prend comme les siennes. Réglage « Mini-carte » sur « Repères du jeu (icônes du mod) ». Vous pouvez changer de thème en pleine partie ; `vise_icons=0` dans le `.ini` garde les icônes du jeu. La petite fiche du jeu sur un repère du mod donne le nom de l'objet (`blip_names=0` : « Pick-up », le texte du jeu).
 - **Ou les icônes du mod** (1.27) : réglage « Mini-carte » sur « Icônes du mod ». Les repères du jeu disparaissent et le mod dessine ses propres icônes, dans le thème choisi, qui tournent et zooment avec la mini-carte. Réglez aussi « Taille de la mini-carte du jeu » comme dans le jeu (Paramètres > Interface > Taille de la mini-carte) : Par défaut ou Grande. **Expérimental** : les icônes suivent le mouvement de la mini-carte quand on tourne la caméra, mais un léger décalage reste possible ; si elles se décalent trop chez vous, repassez sur « Repères du jeu ».
 
 <br clear="right">
@@ -228,8 +235,8 @@ Le mod demande au jeu lui-même ce que vous avez trouvé, sans autre plugin. Ce 
 
 Selon la famille, le jeu dit quel objet est trouvé, seulement qu'un objet l'a été, ou rien du tout. Le comportement dépend donc de la famille. En bref :
 
-- **Tout seul, même ce que vous aviez trouvé avant le mod** : cartes, flamants, boîtes à livres, doublons, armes uniques, opérations illégales, cascades, braquages, drones, défis de course, stands de tir.
-- **Tout seul, mais seulement à partir de maintenant** : magazines, livres et BD, art urbain, montres, météorites, base jumps, méditation, distributeurs remorquables, labos, véhicules remarquables (au scan).
+- **Tout seul, même ce que vous aviez trouvé avant le mod** : cartes, flamants, boîtes à livres, doublons, armes uniques, opérations illégales, cascades, braquages, drones, défis de course, stands de tir, lieux WAiNK, découvertes sous-marines, paniers de basket, presque tout l'art urbain, les styles et les tatouages de magazine.
+- **Tout seul, mais seulement à partir de maintenant** : magazines, livres et BD, montres, météorites, base jumps, méditation, distributeurs remorquables, labos, véhicules remarquables (au scan).
 - **À la main** : distributeurs ordinaires, contacts, véhicules remarquables et le reste.
 
 Il y a des exceptions, données dans le tableau.
@@ -244,7 +251,8 @@ Il y a des exceptions, données dans le tableau.
 | Opérations illégales (40) et leurs coffres-forts (40) | ✅ pour les lieux que le jeu déclare nettoyés | ✅ tout seul |
 | Variantes d'armes uniques (98) | ✅ quand l'arme est dans l'inventaire du personnage joué | ✅ à l'obtention |
 | Magazines, livres et BD | ✋ à la main | ✅ par le compteur du jeu, le plus proche dans un rayon de 60 m |
-| Art urbain AHOL, montres, météorites, autres paniers, tatouages et coiffures de magazine, lieux WAiNK, découvertes sous-marines, objets sans nom | ✋ à la main, sauf : famille entièrement trouvée (art urbain, montres, tatouages, styles de Lucia, quatre séries de cartes) et objet déjà reconnu une fois par le mod | ✅ le plus proche dans un rayon de 60 m |
+| Lieux WAiNK, découvertes sous-marines, paniers de basket, styles de Jason ; presque tous : art urbain AHOL (103 sur 112), styles de Lucia (13 sur 15), tatouages (13 sur 17) | ✅ au chargement de la partie | ✅ tout seul |
+| Le reste de ces familles, montres, météorites, objets sans nom | ✋ à la main, sauf : montres toutes trouvées, quatre séries de cartes complètes et objet déjà reconnu une fois par le mod | ✅ le plus proche dans un rayon de 60 m |
 | Cascades : sauts acrobatiques, passages sous un pont, vols sur la tranche (372) | ✅ au chargement de la partie | ✅ tout seul |
 | Base jumps (25) | ✋ à la main, sauf tous faits | ✅ le départ le plus proche sur le trajet des deux dernières minutes |
 | Points de méditation | ✋ à la main | ✅ le plus proche dans un rayon de 60 m |
@@ -287,6 +295,7 @@ Tout se règle dans le menu (`N`, onglet Réglages). Les réglages sont enregist
 | Suivi de collecte sur la carte | `show_tracker` | `1` / `0` |
 | Synchronisation avec le jeu | `game_sync` | `1` (par défaut) / `0` |
 | Son quand un point est collecté | `collect_sound` | `1` (par défaut) / `0` |
+| Relevés (photo et position des objets ramassés, sur votre PC) | `surveys`, `photo_key` | `0` (par défaut) / `1` ; touche `none` par défaut |
 | Prévenir des nouvelles versions | `update_check` | `1` / `0` (par défaut : non, tant que vous n'avez pas accepté) |
 | Mini-carte | `minimap_mode` | `game` (repères du jeu, par défaut), `mod` (icônes du mod), `off` |
 | Repères sur la mini-carte | `minimap_blips` | `0` (par défaut), `5`, `10`, `20` |
@@ -319,18 +328,34 @@ Les icônes de la mini-carte se changent dans `LeonidaMap\data\minimap_icons.txt
 - **Avec ReShade** : depuis la 1.38, le mod le repère (quel que soit le nom de son fichier) et copie son image dans la fenêtre, comme sous Wine, pour que le menu et les icônes s'affichent. `overlay_copy=0` dans le `.ini` le refuse, `overlay_copy=1` le force.
 - **Sous Linux (Proton)** : depuis la 1.26, la carte et le menu du mod devraient s'afficher. Il y manque une partie de Windows (DirectComposition), et le mod passe alors tout seul par une copie de son image, comme ViceHook. Pas encore confirmé sous Linux : dites-nous si ça marche ([signalement 8](https://github.com/dimouch-design/Leonida-Map-Tracker/issues/8)). Le suivi de la progression et les repères de la mini-carte (`minimap_blips=10` dans `LeonidaMap\LeonidaNativeMap.ini`, jeu fermé) y marchent déjà.
 - **Rien ne s'affiche** : vérifiez la ligne `Initializing LeonidaNativeMap` dans `mods\ViceHook.log` et le build du jeu (`1794606036` uniquement).
-- **Sous PengVIn (Linux natif)** : une version expérimentale du mod pour PengVIn se compile depuis les mêmes sources (`native-overlay/leonida-map-tracker/build.sh`). Copiez `native-overlay/leonida-map-tracker/dist/leonida-map-tracker` dans le dossier des mods de PengVIn et activez le mod dans l'onglet **Mods** du lanceur ; son dossier `LeonidaMap` (réglages, progression) est alors `.pengvin/data/leonida-map-tracker/LeonidaMap` dans ce dossier. Testée sans le jeu seulement : dites-nous si ça marche. Voir [native-overlay/leonida-map-tracker/README.md](native-overlay/leonida-map-tracker/README.md).
+- **Sous PengVIn (Linux natif)** : une version expérimentale du mod pour PengVIn se compile depuis les mêmes sources (`native-overlay/leonida-map-tracker/build.sh`). Copiez `native-overlay/leonida-map-tracker/dist/leonida-map-tracker` dans le dossier des mods de PengVIn et activez le mod dans l'onglet **Mods** du lanceur ; son dossier `LeonidaMap` (réglages, progression) est alors `.pengvin/data/leonida-map-tracker/LeonidaMap` dans ce dossier. Elle marche en jeu chez des joueurs ; nous ne la testons nous-mêmes que sans le jeu : dites-nous si quelque chose ne va pas. Voir [native-overlay/leonida-map-tracker/README.md](native-overlay/leonida-map-tracker/README.md).
 
 ### Compatibilité
 
 | | |
 |---|---|
 | Jeu | build `1794606036` (Xbox Series 1.0.2.1) uniquement |
-| Environnement | VODKA avec ViceHook 0.10.0 ou 0.3.3, ou **VISE 0.9.1 (conseillé)** (testés). Devrait aussi fonctionner sur les autres ports qui ont cette version du jeu et ViceHook, mais ce n'est pas testé : [dites-nous si c'est le cas](https://github.com/dimouch-design/Leonida-Map-Tracker/issues). PengVIn (Linux natif) : version expérimentale, non testée en jeu |
+| Environnement | VODKA avec ViceHook 0.10.0 ou 0.3.3, ou **VISE 0.9.1 (conseillé)** (testés). Devrait aussi fonctionner sur les autres ports qui ont cette version du jeu et ViceHook, mais ce n'est pas testé : [dites-nous si c'est le cas](https://github.com/dimouch-design/Leonida-Map-Tracker/issues). PengVIn (Linux natif) : version expérimentale, essayée en jeu par des joueurs |
 | Contrôles | clavier et souris ; manette pour parcourir la carte et pour le menu en jeu |
-| Autres mods | utilisé avec Kerosene et Dispatch Life sans conflit constaté ; touches communes avec TrueKeys (voir ci-dessus) |
+| Autres mods | utilisé avec Kerosene et Dispatch Life sans conflit constaté ; touches communes avec TrueKeys (voir ci-dessus). Liste ci-dessous |
 
 Sur un autre build, l'affichage sur la carte, la synchronisation et les repères se désactivent. Testé sur une seule machine.
+
+#### Mods testés ensemble
+
+Ils ont tourné avec la carte dans la même partie, sans erreur dans le journal de VISE (26 décembre 2026, carte 1.44). Cliquez sur un nom pour ouvrir la page du mod.
+
+| Mod | Version testée | À quoi il sert |
+|---|---|---|
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.1 | Lance le jeu |
+| [VISE](https://github.com/letilav0/VISE) | 1.0.1 | Fait fonctionner les autres mods |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Menu d'options et de triche |
+| [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Maisons, voitures et commerces à acheter depuis le téléphone |
+| [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Première personne à la manette |
+| [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Succès affichés en jeu |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | Spotify comme station sur la roue des radios |
+
+[Réglages à respecter pour éviter les conflits](docs/MODS-COMPATIBLES.md#français)
 
 ### Vie privée et sécurité
 
@@ -393,10 +418,11 @@ A `.asi` plugin that puts collectibles and points of interest **on the game's ow
 <summary><b>Updating, checking, uninstalling, VISE</b></summary>
 
 - **With VISE** (recommended): copy the same items into the `plugins` folder instead of `mods`. The log is then `vise.log`, beside `vodka.exe`, where the mod's lines start with `[ViceHook] [LeonidaMap]`. Tested with VISE 0.9.1.
-- **Check that it works**: `mods\ViceHook.log` must contain a line `Initializing LeonidaNativeMap v1.39`.
+- **Check that it works**: `mods\ViceHook.log` must contain a line `Initializing LeonidaNativeMap v1.44`.
 - **Updating**: with the game closed, replace `LeonidaNativeMap.asi` and the `data` and `icons` folders (copy back afterwards into `data\lang` a language of your own not yet part of the mod). Keep `LeonidaNativeMap.ini`, `filters.txt`, `presets.txt`, `progress.json` and `learned_items.txt`: they hold your settings, filters and presets, progress and the matches learnt in game.
 - **One map mod at a time**: remove `LeonidaMap.asi` (original edition) if present, and any older copy of this mod kept under another `.asi` name: it would be loaded too.
 - **Your progress** is in `LeonidaMap\progress.json`, with a backup beside it (`progress.json.bak`). To start again from zero, delete both with the game closed. The `LeonidaMap\backups` folder also keeps one copy per day played (the last five): to go back to one, **Settings > Game Sync > Restore My Progress** (two clicks on the copy). The progress it replaces stays in that list. By hand, with the game closed: copy it over `progress.json`.
+- **New game or an older save**: **Settings > Game Sync > Resync to the Loaded Save** (two clicks) reads again what the game knows about the loaded save and unticks what that save has not found. Weapon kits and what the game only gives as a number (standout vehicles, ATMs) stay ticked. The state before stays under **Restore My Progress**.
 - **Uninstalling**: delete `LeonidaNativeMap.asi` and the `LeonidaMap` folder.
 
 </details>
@@ -430,8 +456,10 @@ If the icons lag behind or run ahead while the map moves, try **Automatic Sync D
   <br><sub>The menu in its four themes: Neon, Arcade, Stickers and Ember (drawn by the mod outside the game).</sub>
 </p>
 
+- **Surveys (off by default)**: turn on Settings > Game Sync > "Surveys (photo and position of finds)" and, for each item you pick up, the mod keeps a few pictures of the game and your position. The card then shows them, and the marker moves to where the item really was. Everything stays on your PC, in `LeonidaMap\releves`: nothing is sent. Pictures need Windows 11; on Windows 10 and PengVIn, positions only. "Edit the note", in the card, rewrites its text with your own note.
 - **Route and tour**: `U` sets the game's destination, with its GPS route, on the nearest item left in your filters (on the map: on the hovered point); once it is found, the destination moves to the nearest one left of its category. `Shift` + `U` starts a tour of the 10 nearest items (5 to 20), each stop the nearest of those left; the destination moves on by itself when the item is found, or when you have been close and walked away. Both also start from the card, menu open ("➜ Route" and "⟳ Tour"). With VISE 0.9.8 or newer, routes and tours get a route of their own, drawn like a mission's: your destination stays yours and both show side by side (`route_slot=0` in the `.ini`: as before).
 - **Controller menu**: R3 + D-pad down while playing (not on the pause map) opens a small menu: your progress, the nearest item (or the tour's stop) and how many are left within 200 m; route, tour and teleport to the nearest, for all your filters or one category; tour length; search circle; mark as found; and a **Display** section (icons on the map, the minimap's mode down to "None", found items shown or hidden). Up and down to choose, left and right to change, A/✕ to confirm, B/○ to quit. While it is open its buttons are taken from the game; in a car, driving stays with the game. The shortcut can be changed in the settings (Keys section); `pad_menu=0` in the `.ini` turns it off.
+- On Windows, if the pause map freezes with a virtual controller, set `playstation_hid=0` under `[overlay]` in `LeonidaNativeMap.ini`. This skips direct DualShock 4 and DualSense detection, which is on by default. XInput and ViceHook still work.
 - **Progress by district**: in the 100% tab, "By district" sorts what is on the map into 29 districts, with how far along each one is and what is left. A click shows only what is left there and offers a tour of it; a second click gives your filters back. On the big map seen from far, each district has its name and percentage ("Districts on the map" setting, `show_districts`). With a controller: the "District" line of the in-game menu. MapGenie's markers only; an item near a border may be in the district next door, `data/districts.txt` sets it right.
 - **Search circle (no spoilers)**: the "Search circle" setting (On the map section, or the controller menu): 25, 50, 100 or 150 m. Each item not found yet is only shown as a circle that holds it, always the same one; the item is never in its middle. Routes, tours, teleports and the minimap go to the circle; the card hides the guide's text. Stuck? "Show the exact spot", in the card or the controller menu.
 
@@ -444,7 +472,7 @@ If the icons lag behind or run ahead while the map moves, try **Automatic Sync D
 - **Collection tracker**: a panel showing what is left, group by group, with progress bars. Drag it with the mouse while the menu is open.
 - **Game sync**: the mod asks the game itself what you have found, with no other plugin. What the game reports as found is ticked, with a short sound while you play (can be switched off); the mod never unticks anything.
 - **Minimap blips**: the game itself shows the **5, 10 or 20 nearest uncollected items** on its minimap (within 300 m), with **one icon per family** taken from the game's own icons (pistol for weapons, cash for robberies, padlock for safes, plane for drones and base jumps, diamond for jewelry stores, star for cards, fire for meteorites, camera for WAiNK spots, eyes for street art, heart for flamingos, sunglasses for the Style family (watches, clothes, magazine looks), skull for illegal operations, and more). On the pause map, the game's card shows the **weapon's name** for weapon variants and "Pick-up" for the rest. "Minimap blips" setting in the menu, **off by default**.
-- **With VISE (recommended)**: the game's blips show the mod's own icons, in your theme, on the minimap and on the pause map. The game draws them itself: they don't drift, and the map's cursor picks them like its own. Set "Minimap" to "Game blips (mod icons)". Up to 40 different families per session, the game's icon past that; `vise_icons=0` in the `.ini` keeps the game's icons. The game's own card on one of the mod's blips shows the item's name (`blip_names=0`: "Pick-up", the game's text).
+- **With VISE (recommended)**: the game's blips show the mod's own icons, in your theme, on the minimap and on the pause map. The game draws them itself: they don't drift, and the map's cursor picks them like its own. Set "Minimap" to "Game blips (mod icons)". You can change theme while playing; `vise_icons=0` in the `.ini` keeps the game's icons. The game's own card on one of the mod's blips shows the item's name (`blip_names=0`: "Pick-up", the game's text).
 - **Or the mod's own icons** (1.27): set "Minimap" to "Mod icons". The game's blips go and the mod draws its own icons, in your theme, turning and zooming with the minimap. Also set "Game's minimap size" as in the game (Settings > Interface > Minimap size): Default or Large. **Experimental**: the icons follow the minimap as it moves while the camera turns, but a slight offset can remain; if they drift too much for you, go back to "Game blips".
 
 <p align="center">
@@ -476,8 +504,8 @@ If the icons lag behind or run ahead while the map moves, try **Automatic Sync D
 
 Depending on the family, the game says which item was found, only that one was, or nothing at all. In short:
 
-- **By itself, even what you found before the mod**: cards, flamingos, book swaps, doubloons, unique weapons, illegal operations, stunts, robberies, drones, race challenges, shooting ranges.
-- **By itself, but only from now on**: magazines, books and comics, street art, watches, meteorites, base jumps, meditation, towable ATMs, labs, standout vehicles (when scanned).
+- **By itself, even what you found before the mod**: cards, flamingos, book swaps, doubloons, unique weapons, illegal operations, stunts, robberies, drones, race challenges, shooting ranges, WAiNK spots, underwater discoveries, basketball hoops, nearly all the street art, magazine styles and tattoos.
+- **By itself, but only from now on**: magazines, books and comics, watches, meteorites, base jumps, meditation, towable ATMs, labs, standout vehicles (when scanned).
 - **By hand**: ordinary ATMs, contacts, standout vehicles and the rest.
 
 There are exceptions, given in the table.
@@ -492,7 +520,8 @@ There are exceptions, given in the table.
 | Illegal operations (40) and their safes (40) | ✅ for the locations the game reports as cleared | ✅ automatically |
 | Unique weapon variants (98) | ✅ when the weapon is in the played character's inventory | ✅ when obtained |
 | Magazines, books and comics | ✋ by hand | ✅ through the game's counter, nearest one within 60 m |
-| AHOL street art, watches, meteorites, other hoops, magazine tattoos and styles, WAiNK spots, underwater discoveries, unnamed items | ✋ by hand, except: whole family found (street art, watches, tattoos, Lucia's styles, four card series) and items the mod has already recognised once | ✅ nearest one within 60 m |
+| WAiNK spots, underwater discoveries, basketball hoops, Jason's styles; nearly all of: AHOL street art (103 of 112), Lucia's styles (13 of 15), tattoos (13 of 17) | ✅ when the save loads | ✅ by itself |
+| The rest of those families, watches, meteorites, unnamed items | ✋ by hand, except: every watch found, four complete card series, and items the mod has already recognised once | ✅ nearest one within 60 m |
 | Stunts: stunt jumps, under the bridge, knife flights (372) | ✅ when the save loads | ✅ automatically |
 | Base jumps (25) | ✋ by hand, unless all done | ✅ nearest take-off along the last two minutes' path |
 | Meditation spots | ✋ by hand | ✅ nearest one within 60 m |
@@ -518,18 +547,34 @@ Allow a few seconds to a minute after a pickup, and stay close: proximity tickin
 - **With ReShade**: since 1.38 the mod detects it (whatever its file is called) and copies its picture into the window, as under Wine, so the menu and icons show. `overlay_copy=0` in the `.ini` refuses this, `overlay_copy=1` forces it.
 - **On Linux (Proton)**: since 1.26 the mod's map and menu should show. A part of Windows (DirectComposition) is missing there, so the mod copies its picture to a plain window instead, as ViceHook does. Not confirmed on Linux yet: tell us whether it works ([issue 8](https://github.com/dimouch-design/Leonida-Map-Tracker/issues/8)). Progress tracking and the minimap blips (`minimap_blips=10` in `LeonidaMap\LeonidaNativeMap.ini`, with the game closed) already work there.
 - **Nothing shows up**: check for the `Initializing LeonidaNativeMap` line in `mods\ViceHook.log` and the game build (`1794606036` only).
-- **On PengVIn (native Linux)**: an experimental build of the mod for PengVIn is made from the same sources (`native-overlay/leonida-map-tracker/build.sh`). Copy `native-overlay/leonida-map-tracker/dist/leonida-map-tracker` into PengVIn's mods folder and turn the mod on in the launcher's **Mods** tab; its `LeonidaMap` folder (settings, progress) is then `.pengvin/data/leonida-map-tracker/LeonidaMap` in that folder. Tested without the game only: tell us whether it works. See [native-overlay/leonida-map-tracker/README.md](native-overlay/leonida-map-tracker/README.md).
+- **On PengVIn (native Linux)**: an experimental build of the mod for PengVIn is made from the same sources (`native-overlay/leonida-map-tracker/build.sh`). Copy `native-overlay/leonida-map-tracker/dist/leonida-map-tracker` into PengVIn's mods folder and turn the mod on in the launcher's **Mods** tab; its `LeonidaMap` folder (settings, progress) is then `.pengvin/data/leonida-map-tracker/LeonidaMap` in that folder. It works in the game for players who tried it; we only test it without the game ourselves: tell us if something goes wrong. See [native-overlay/leonida-map-tracker/README.md](native-overlay/leonida-map-tracker/README.md).
 
 ### Compatibility
 
 | | |
 |---|---|
 | Game | build `1794606036` (Xbox Series 1.0.2.1) only |
-| Environment | VODKA with ViceHook 0.10.0 or 0.3.3, or **VISE 0.9.1 (recommended)** (tested). Other ports with this build and ViceHook should work, [tell us if they do](https://github.com/dimouch-design/Leonida-Map-Tracker/issues). PengVIn (native Linux): experimental build, not tested in the game |
+| Environment | VODKA with ViceHook 0.10.0 or 0.3.3, or **VISE 0.9.1 (recommended)** (tested). Other ports with this build and ViceHook should work, [tell us if they do](https://github.com/dimouch-design/Leonida-Map-Tracker/issues). PengVIn (native Linux): experimental build, tried in the game by players |
 | Controls | keyboard and mouse; controller to browse the map and for the in-game menu |
-| Other mods | used with Kerosene and Dispatch Life, no conflict seen; keys shared with TrueKeys (see above) |
+| Other mods | used with Kerosene and Dispatch Life, no conflict seen; keys shared with TrueKeys (see above). List below |
 
 On another build, the map display, the game sync and the blips switch themselves off. Tested on one machine only.
+
+#### Mods tested together
+
+They ran with the map in the same game session, with no error in VISE's log (26 December 2026, map 1.44). Click a name to open the mod's page.
+
+| Mod | Tested version | What it does |
+|---|---|---|
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.1 | Runs the game |
+| [VISE](https://github.com/letilav0/VISE) | 1.0.1 | Runs the other mods |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Options and trainer menu |
+| [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Homes, cars and businesses to buy from the phone |
+| [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | First-person view on a gamepad |
+| [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | In-game achievements |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | Spotify as a station on the radio wheel |
+
+[Settings to follow to avoid conflicts](docs/MODS-COMPATIBLES.md#english)
 
 ### Privacy and safety
 

@@ -29,6 +29,13 @@ set(LEONIDA_SOURCES
     native-overlay/src/ui_renderer.cpp
     native-overlay/src/overlay_window.cpp
     native-overlay/src/update_check.cpp
+    native-overlay/src/marker_edits.cpp
+    native-overlay/src/survey_index.cpp
+    native-overlay/src/photo_view.cpp
+    native-overlay/src/survey_store.cpp
+    native-overlay/src/survey_recorder.cpp
+    native-overlay/src/survey_desk.cpp
+    native-overlay/src/game_capture.cpp
 )
 set(LEONIDA_TEST_SOURCES
     native-overlay/src/vicehook_dyn.cpp
@@ -41,9 +48,14 @@ set(LEONIDA_TEST_SOURCES
     native-overlay/src/tile_manager.cpp
     native-overlay/src/input_controller.cpp
     native-overlay/src/ui_renderer.cpp
+    native-overlay/src/marker_edits.cpp
+    native-overlay/src/survey_index.cpp
+    native-overlay/src/photo_view.cpp
+    native-overlay/src/game_capture.cpp
+    native-overlay/src/survey_store.cpp
 )
 set(LEONIDA_LIBS
-    user32 gdi32 d3d11 dxgi d2d1 dwrite dcomp windowscodecs winmm winhttp shell32 ole32
+    user32 gdi32 d3d11 dxgi d2d1 dwrite dcomp windowscodecs winmm winhttp shell32 ole32 oleaut32 runtimeobject
 )
 
 function(leonida_target target)
@@ -73,6 +85,18 @@ set_target_properties(LeonidaNativeMap PROPERTIES
     SUFFIX ".asi"
 )
 leonida_target(LeonidaNativeMap)
+if (MSVC)
+    target_compile_options(LeonidaNativeMap PRIVATE $<$<CONFIG:Release>:/GL>)
+    target_link_options(LeonidaNativeMap PRIVATE
+        $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>
+    )
+    # Only the surveys' pictures need them (game_capture.cpp): a system without them still loads the mod
+    target_link_libraries(LeonidaNativeMap PRIVATE delayimp)
+    target_link_options(LeonidaNativeMap PRIVATE /IGNORE:4199
+        /DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll /DELAYLOAD:api-ms-win-core-winrt-error-l1-1-0.dll
+        /DELAYLOAD:api-ms-win-core-winrt-error-l1-1-1.dll /DELAYLOAD:api-ms-win-core-winrt-string-l1-1-0.dll
+        /DELAYLOAD:OLEAUT32.dll)
+endif()
 
 add_executable(leonida_native_verify
     native-overlay/tests/test_verify.cpp
@@ -82,12 +106,17 @@ leonida_target(leonida_native_verify)
 target_compile_definitions(leonida_native_verify PRIVATE
     LEONIDA_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets"
 )
+if (MSVC)
+    target_link_options(leonida_native_verify PRIVATE /STACK:8388608)  # its main holds every test
+endif()
 
 add_executable(leonida_no_graphics_verify
     native-overlay/tests/test_no_graphics.cpp
     ${LEONIDA_TEST_SOURCES}
     native-overlay/src/overlay_window.cpp
     native-overlay/src/update_check.cpp
+    native-overlay/src/survey_recorder.cpp
+    native-overlay/src/survey_desk.cpp
 )
 leonida_target(leonida_no_graphics_verify)
 
@@ -98,3 +127,27 @@ add_test(NAME leonida_native_verify
 add_test(NAME leonida_no_graphics_verify
     COMMAND leonida_no_graphics_verify "${CMAKE_SOURCE_DIR}/assets"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+
+# Standalone tests with mock game and controller APIs.
+if (WIN32)
+    foreach(check IN ITEMS blips map_pad)
+        add_executable(leonida_test_${check} native-overlay/tests/test_${check}.cpp)
+        target_compile_definitions(leonida_test_${check} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        if (MSVC)
+            target_compile_options(leonida_test_${check} PRIVATE /utf-8)
+        endif()
+        add_test(NAME ${check} COMMAND leonida_test_${check})
+    endforeach()
+    if (MSVC)
+        add_executable(leonida_test_surveys
+            native-overlay/tests/test_surveys.cpp
+            ${LEONIDA_TEST_SOURCES}
+            native-overlay/src/survey_recorder.cpp
+            native-overlay/src/survey_desk.cpp
+        )
+        target_compile_definitions(leonida_test_surveys PRIVATE
+            LEONIDA_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets")
+        leonida_target(leonida_test_surveys)
+        add_test(NAME surveys COMMAND leonida_test_surveys)
+    endif()
+endif()

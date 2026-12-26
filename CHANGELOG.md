@@ -2,6 +2,38 @@
 
 Le numéro apparaît dans `mods\ViceHook.log` à la ligne `Initializing LeonidaNativeMap v…`. Jusqu'à la `1.0.0-fr.14`, il reprenait celui du projet d'origine suivi de `-fr.N` ; depuis, les versions sont numérotées `1.1`, `1.2`, `1.3`…
 
+## 1.44 — 26 décembre 2026
+
+- **PengVIn : les icônes du mod s'affichent vraiment sur les repères du jeu, avec VISE** (#28). Le mod joignait VISE, mais ne savait pas lire ses propres images d'icônes sous PengVIn. Essayé en jeu par [ixanza](https://github.com/ixanza). Rien ne change sous Windows.
+- **Icônes masquées (touche `O`) : le mod ne travaille plus pour rien sur la carte** (#30). Sa fenêtre était redessinée à chaque mouvement de la carte, jusqu'à la fréquence de l'écran, alors qu'il n'y avait plus d'icônes. Elle ne l'est plus ; si le bandeau de la carte est désactivé aussi, elle est cachée.
+
+## 1.43 — 25 décembre 2026
+
+- **Relevés : une photo et la position de chaque objet ramassé.** Nouveau réglage, **désactivé par défaut**, à côté de la synchronisation avec le jeu. Activé, le mod prend une petite photo par seconde quand vous êtes à pied à moins de 40 m d'un marqueur non trouvé, et garde les dernières au moment du ramassage, avec votre position. Une touche « Photo », à choisir dans les réglages, en prend une à la demande. Tout reste sur votre PC, dans `LeonidaMap\releves` ; rien n'est envoyé. 1 Go de photos au plus. Les photos montrent la seule fenêtre du jeu (Windows 11) ; sous Windows 10 et PengVIn, seules les positions sont notées.
+- **Fiches : la photo, la vraie place et votre note.** La fiche montre les photos de vos relevés ; menu ouvert, on passe de l'une à l'autre, on choisit la principale ou on en supprime une. Une carte à collectionner ou un doublon d'or ramassé à plus de 3 m de son marqueur précise ce marqueur ; pour le reste, un bouton « Marqueur ici » le propose, et « Position d'origine » annule. « Modifier la note » réécrit le texte de la fiche. Tout est dans `LeonidaMap\releves\fiches.json` ; les données de la carte ne sont pas modifiées.
+- **Téléportation à la bonne hauteur** vers un marqueur précisé : sur le toit où se trouve l'objet, et non dans la rue.
+- **Changer de thème en pleine partie : les repères gardaient les icônes du jeu** (avec VISE). Chaque thème prenait de nouvelles places d'icônes chez VISE, 40 au plus par session ; une fois toutes prises, les repères montraient les émojis du jeu (étoile, cœur, appareil photo) jusqu'au redémarrage. Le mod réutilise maintenant ses places : les repères suivent le thème choisi, et une longue partie ne les épuise plus.
+- **Objets trouvés avant le mod : 338 de plus se cochent tout seuls au chargement.** Lieux WAiNK et découvertes sous-marines (140 sur 141), art urbain AHOL (103 sur 112), les 54 paniers de basket qui manquaient, les 13 styles de Jason, 13 styles de Lucia sur 15, 13 tatouages de magazine sur 17 et 2 montres. Le mod sait maintenant où le jeu place chacun d'eux : il coche le bon marqueur, au lieu du plus proche de vous. Les autres montres, les météorites, les magazines et les livres trouvés avant le mod restent à cocher à la main.
+
+## 1.42 — 25 décembre 2026
+
+- **Styles de magazine de Jason : six ne se cochaient pas.** Six des treize coiffures et barbes de Jason, dont « Facial Hairstyle - Lumberjack », étaient rangées par erreur avec les livres et les vêtements : le mod voyait le ramassage mais ne trouvait pas le marqueur. Même correction pour neuf identifiants de météorites. Un objet ramassé avant cette version reste à cocher à la main.
+- **PengVIn : installation par le lanceur réparée.** Sur les PC où Rust n'a pas de version par défaut, le lanceur n'arrivait pas à compiler le mod (« rustup could not choose a version of cargo to run »). Le mod indique maintenant la version à utiliser, celle de PengVIn. Rien ne change sous Windows. Par [gw1337x](https://github.com/gw1337x) (#29).
+- **PengVIn : les icônes du mod sur les repères du jeu, avec VISE** (#28). Le mod joint maintenant le VISE proposé par le lanceur de PengVIn : comme sous Windows, les repères du jeu prennent alors les icônes du mod, sur la mini-carte et sur la grande carte. VISE reste facultatif, et peut démarrer après le mod. Le guide et le mode « Icônes du mod » conseillent donc de nouveau VISE sous PengVIn. Pas encore essayé en jeu. Rien ne change sous Windows.
+
+## 1.41 — 25 décembre 2026
+
+- **Recaler sur la sauvegarde chargée** (#26). Nouveau bouton dans les réglages, à côté de la synchronisation : le mod relit ce que le jeu sait de la sauvegarde chargée et décoche ce qu'elle n'a pas trouvé. Utile quand on recommence une partie ou qu'on charge une sauvegarde plus ancienne. Les kits d'armes et ce que le jeu ne donne que par un nombre (véhicules remarquables, distributeurs) ne sont jamais décochés. L'état d'avant reste dans « Restaurer ma progression ».
+- **Véhicules remarquables : deux ou trois scannés coup sur coup.** Le compteur du jeu peut monter de deux ou trois d'un seul coup ; le mod prenait ce saut pour un changement de sauvegarde et ne cochait rien. Il coche maintenant autant de véhicules remarquables non trouvés qu'il en manque, les plus proches de vous et de votre trajet de la dernière minute. Au-delà de trois d'un coup, il ne coche toujours rien. Le journal dit aussi ce qu'il a compris (`2 more`, ou `taken for another save`).
+- **PengVIn : le guide ne conseille plus VISE** (#28). Sous PengVIn, le mod ne peut pas joindre VISE : les repères du jeu y gardent les icônes du jeu. La page « Mini-carte » du guide et le message du mode « Icônes du mod » n'y parlent donc plus de VISE. Rien ne change sous Windows.
+
+## 1.40 — 24 décembre 2026
+
+- **Repères de la mini-carte en double ou qui restaient** (avec VISE). Le jeu pouvait répondre qu'un repère du mod n'existait plus alors qu'il était toujours là : le mod l'oubliait, en posait un second, et l'ancien restait. Le mod reconnaît maintenant ses repères à leur position et réessaie de les retirer plus tard. Par [BJ-Hawk](https://github.com/BJ-Hawk) (#25).
+- **Manettes PlayStation : lecture directe désactivable.** `playstation_hid=0` dans le `.ini` coupe la lecture directe des manettes PlayStation sur la carte, qui pouvait bloquer la carte avec une manette virtuelle. Les manettes passent alors par ViceHook et XInput. Par BJ-Hawk (#25).
+- **Alt+Tab : les touches du mod ne ramènent plus le jeu devant.** Quand une autre fenêtre est au premier plan, les touches du mod (`N`, `O`…) sont ignorées, et un menu resté ouvert se ferme sans reprendre la main au programme où vous êtes. Correctif d'[ENZIAGA](https://github.com/ENZIAGA) (#27).
+- **Icônes disparues après le menu ou un Alt+Tab** (#24). Le mod dessine ses icônes dans une fenêtre posée devant le jeu ; si le jeu se replaçait lui-même devant en reprenant la main, les icônes restaient cachées jusqu'au redémarrage. Le mod vérifie maintenant quatre fois par seconde qu'il est toujours devant, et s'y remet sinon (une ligne `Overlay: was behind the game's window` dans le journal le signale). Cause supposée, pas encore confirmée par la personne qui l'a signalé.
+
 ## 1.39 — 23 décembre 2026
 
 - **Manette sur la carte : la fiche ne s'ouvrait plus.** Quand le curseur de Windows est caché, le mod suivait le curseur du jeu, resté là où la souris l'avait laissé, au lieu du sélecteur de la manette. Il suit maintenant le sélecteur dès que la carte glisse sans qu'un curseur bouge, et la souris dès qu'elle bouge.

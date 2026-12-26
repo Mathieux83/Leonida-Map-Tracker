@@ -13,6 +13,7 @@
 #include <limits>
 #include <set>
 #include <tuple>
+#include <unordered_set>
 #include <vector>
 #include <algorithm>
 #include <memory>
@@ -29,6 +30,7 @@
 #include "../src/game_build.h"
 #include "../src/native_map_cam.h"
 #include "../src/vise_icons.h"
+#include "../src/vise_link.h"
 #include "../src/route_plan.h"
 #include "../src/pad_menu.h"
 #include "../src/search_circle.h"
@@ -90,11 +92,13 @@ namespace fakevise {
 std::vector<std::string> calls;
 vise_status_t spriteAnswer = VISE_OK;
 vise_status_t styleAnswer = VISE_OK;
+std::string refuseName;  // out of names from this one on
 uint32_t next = 0x4D535052u;
 vise_status_t VISE_CALL spriteAdd(void*, const vise_gameui_map_sprite_v1* s, uint32_t* out) {
     calls.push_back(std::string("sprite+ ") + s->name + " " + std::to_string(s->width) + "x" + std::to_string(s->height) +
                     (s->rgba ? " rgba" : " none") + " shape" + std::to_string(s->shape));
     if (spriteAnswer != VISE_OK) return spriteAnswer;
+    if (!refuseName.empty() && refuseName == s->name) return VISE_ERR_OUT_OF_MEMORY;
     *out = next++;
     return VISE_OK;
 }
@@ -127,6 +131,107 @@ int VISE_CALL getOldApi(void* out, uint32_t size) {  // a core whose table ends 
 }
 int VISE_CALL getNoApi(void*, uint32_t) { return 0; }
 }  // namespace fakevise
+
+// VISE on PengVIn: its table comes by message, and goes through a gate closed at shutdown (vise_link.h)
+// Apart from main, whose locals nearly fill the stack.
+int testViseLink() {
+    vise_gameui_api_v1 table{};
+    fakevise::getApi(&table, sizeof(table));
+    const auto message = [](const void* api) {
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "{\"api\":\"0x%llx\",\"ticks\":\"0x10\"}",
+                      static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(api)));
+        return std::string(buf);
+    };
+    CHECK(lmap::viseTableAddress(message(&table)) == reinterpret_cast<uintptr_t>(&table));
+    CHECK(lmap::viseTableAddress("{ \"ticks\": \"0x10\", \"api\": \"0x7F00\" }") == 0x7F00);
+    for (const char* bad : {"", "{}", "{\"api\"", "{\"api\":", "{\"api\":12}", "{\"api\":\"0x\"}", "{\"api\":\"0x7f00", "{\"api\":\"7f00\"}",
+                            "{\"api\":\"0x7g00\"}", "{\"api\":\"0x7f01\"}", "{\"api\":\"0x0\"}", "{\"api\":\"0x10000000000000000\"}"}) {
+        CHECK(lmap::viseTableAddress(bad) == 0);
+    }
+
+    static lmap::ViseLink link;
+    const auto get = +[](void* out, uint32_t size) -> int { return link.copyTable(out, size); };
+    lmap::ViseMapIcons early;
+    CHECK(!link.open() && !early.attachTo(get));  // VISE has not answered
+    CHECK(!link.onReady("{}") && !link.open());
+    vise_gameui_api_v1 old = table;  // a VISE from before the map calls, then one without them
+    old.size = static_cast<uint32_t>(offsetof(vise_gameui_api_v1, map_style_add));
+    CHECK(!link.onReady(message(&old)) && !link.open());
+    old = table;
+    old.map_sprite_add = nullptr;
+    CHECK(!link.onReady(message(&old)) && !link.open());
+
+    CHECK(link.onReady(message(&table)) && link.open() && !link.onReady(message(&table)));
+    lmap::ViseMapIcons icons;
+    lmap::IconPixels cell;
+    cell.width = cell.height = 1;
+    cell.rgba.assign(4, 255);
+    fakevise::calls.clear();
+    CHECK(icons.attachTo(get) && icons.styleFor("linked", cell) != 0);
+    CHECK(fakevise::calls.size() == 2 && fakevise::calls[0].rfind("sprite+ leonida_icon_00", 0) == 0);
+    icons.releaseAll();
+    CHECK(fakevise::calls.size() == 4);
+
+    // Closed: VISE may be gone, nothing reaches it any more, and a late message does not open it again
+    CHECK(icons.styleFor("again", cell) != 0);
+    fakevise::calls.clear();
+    link.close();
+    CHECK(icons.styleFor("late", cell) == 0);
+    icons.releaseAll();
+    CHECK(fakevise::calls.empty() && !link.onReady(message(&table)) && !link.open());
+    std::printf("[PASS] VISE on PengVIn: table taken from its message, used through a gate, never called after closing\n");
+    return 0;
+}
+
+// Themes changed one after the other: VISE never gives a name back, so the mod's names take other pictures.
+int testViseThemes() {
+    lmap::ViseMapIcons icons;
+    lmap::IconPixels cell;
+    cell.width = cell.height = 1;
+    cell.rgba.assign(4, 255);
+    CHECK(icons.attachTo(fakevise::getApi));
+    const auto free = [](uint32_t) { return false; };
+    fakevise::calls.clear();
+    const char* themes[] = {"neon", "arcade", "stickers", "ember"};
+    for (const char* theme : themes)
+        for (int i = 0; i < 25; ++i) CHECK(icons.styleFor(theme + std::to_string(i), cell, free) != 0);
+    CHECK(icons.namesUsed() == lmap::ViseMapIcons::kMaxNames);
+    std::unordered_set<std::string> names;
+    for (const auto& c : fakevise::calls)
+        if (c.rfind("sprite+ ", 0) == 0) names.insert(c.substr(8, c.find(' ', 8) - 8));
+    CHECK(names.size() == static_cast<size_t>(lmap::ViseMapIcons::kMaxNames));
+
+    // A name still drawn by a blip keeps its picture; with every name so, the game's icon stands in, for now only
+    const uint32_t shown = icons.styleFor("ember0", cell, free);
+    for (int i = 0; i < 60; ++i)
+        CHECK(icons.styleFor("other" + std::to_string(i), cell, [&](uint32_t s) { return s == shown; }) != shown);
+    CHECK(icons.styleFor("ember0", cell, free) == shown);
+    CHECK(icons.styleFor("waits", cell, [](uint32_t) { return true; }) == 0 && !icons.lastError().empty());
+    CHECK(icons.styleFor("waits", cell, free) != 0);
+    icons.releaseAll();
+
+    // VISE keeps every picture it made: back to a theme, an icon goes back to the name it had
+    for (int i = 0; i < lmap::ViseMapIcons::kMaxNames; ++i) icons.styleFor("a" + std::to_string(i), cell, free);
+    for (int i = 0; i < lmap::ViseMapIcons::kMaxNames; ++i) icons.styleFor("b" + std::to_string(i), cell, free);
+    const int made = icons.picturesMade();
+    CHECK(made == 2 * lmap::ViseMapIcons::kMaxNames);
+    for (int i = lmap::ViseMapIcons::kMaxNames - 1; i >= 0; --i) CHECK(icons.styleFor("a" + std::to_string(i), cell, free) != 0);
+    CHECK(icons.picturesMade() == made);
+    // and it makes no more than its share of them
+    for (int i = 0; i < 400; ++i) icons.styleFor("c" + std::to_string(i), cell, free);
+    CHECK(icons.picturesMade() == lmap::ViseMapIcons::kMaxPictures && icons.styleFor("a5", cell, free) != 0);
+    icons.releaseAll();
+
+    // No name left in VISE for the mod: it goes on with those it has
+    CHECK(icons.styleFor("first", cell, free) != 0);
+    fakevise::refuseName = "leonida_icon_01";
+    CHECK(icons.styleFor("second", cell, free) != 0 && icons.namesUsed() == 1);
+    fakevise::refuseName.clear();
+    icons.releaseAll();
+    std::printf("[PASS] VISE: every theme's icons shown, one theme after the other, within the same names\n");
+    return 0;
+}
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
@@ -194,12 +299,12 @@ int main(int argc, char** argv) {
         CHECK(icons.attachTo(fakevise::getApi) && icons.ready());
         const uint32_t s1 = icons.styleFor(a, cell);
         CHECK(s1 != 0 && icons.styleFor(a, cell) == s1 && icons.namesUsed() == 1);
-        CHECK(fakevise::calls.size() == 2 && fakevise::calls[0] == "sprite+ " + a + " 2x2 rgba shape0" &&
-              fakevise::calls[1].rfind("style+ " + a + " sprite ", 0) == 0);
+        CHECK(fakevise::calls.size() == 2 && fakevise::calls[0] == "sprite+ leonida_icon_00 2x2 rgba shape0" &&
+              fakevise::calls[1].rfind("style+ leonida_icon_00 sprite ", 0) == 0);
         CHECK(icons.styleFor("", cell) == 0 && icons.styleFor("x", lmap::IconPixels{}) == 0);
         // The names are VISE's to share: no more than kMaxNames of them
         for (int i = 0; i < lmap::ViseMapIcons::kMaxNames + 5; ++i) icons.styleFor("n" + std::to_string(i), cell);
-        CHECK(icons.namesUsed() == lmap::ViseMapIcons::kMaxNames && icons.styleFor("one more", cell) == 0);
+        CHECK(icons.namesUsed() == lmap::ViseMapIcons::kMaxNames);
         fakevise::calls.clear();
         icons.releaseAll();
         CHECK(fakevise::calls.size() == 2u * lmap::ViseMapIcons::kMaxNames && fakevise::calls[0].rfind("style- ", 0) == 0 &&
@@ -239,6 +344,9 @@ int main(int argc, char** argv) {
         CHECK(vr.load(tmpIni) && !vr.viseIcons);
     }
     std::printf("[PASS] VISE: icons cut from the atlas, one sprite and style each, within the names, released\n");
+
+    if (testViseLink() != 0) return 1;
+    if (testViseThemes() != 0) return 1;
 
     // 1. Config INI, ui_language & sync_delay_ms round-trip tests (pure KB/M, no gamepad)
     lmap::Config cfg;
@@ -1368,6 +1476,12 @@ int main(int argc, char** argv) {
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             under[i] = WindowFromPoint(POINT{20, 20});
         }
+        // A game that puts itself "always on top" comes in front of the overlay: seen, and undone (#24)
+        CHECK(lmap::windowAbove(overlay, game) && !lmap::windowAbove(game, overlay));
+        SetWindowPos(game, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        CHECK(!lmap::windowAbove(overlay, game));
+        SetWindowPos(overlay, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        CHECK(lmap::windowAbove(overlay, game));
         DestroyWindow(overlay);
         // Copy mode (Wine): the picture given by UpdateLayeredWindow, its backdrop black at alpha 1 with the menu open
         HWND copied = CreateWindowExW(lmap::overlayExStyle(false, true), wc.lpszClassName, L"", WS_POPUP,
@@ -1876,6 +1990,15 @@ int main(int argc, char** argv) {
         { std::ofstream f(tmpIni); f << "pad_menu_combo=nowhere\n"; }
         lmap::Config pw;
         CHECK(pw.load(tmpIni) && pw.padMenu && pw.padMenuCombo == 0);
+        CHECK(pw.playstationHid);  // older files keep direct PlayStation input
+        { std::ofstream f(tmpIni); f << "[overlay]\nplaystation_hid=0\npad_menu=1\n"; }
+        lmap::Config noHid;
+        CHECK(noHid.load(tmpIni) && !noHid.playstationHid && noHid.padMenu);
+        CHECK(noHid.save(tmpIni));
+        lmap::Config savedHid;
+        CHECK(savedHid.load(tmpIni) && !savedHid.playstationHid && savedHid.padMenu);
+        { std::ofstream f(tmpIni); f << "[overlay]\nplaystation_hid=1\npad_menu=0\n"; }
+        CHECK(savedHid.load(tmpIni) && savedHid.playstationHid && !savedHid.padMenu);
     }
     std::printf("[PASS] Controller menu lines: route and tour of a category, categories in turn, found, the .ini\n");
     {
@@ -2542,8 +2665,8 @@ int main(int argc, char** argv) {
         // Position pools: the nearest uncollected marker of the pool, never one already collected
         {
             const auto* ahol = items.pool("ahol");
-            CHECK(ahol != nullptr && ahol->size() == 112);
-            CHECK(items.pool("watch") != nullptr && items.pool("watch")->size() == 34);
+            CHECK(ahol != nullptr && ahol->size() == 9);  // the others have their own marker
+            CHECK(items.pool("watch") != nullptr && items.pool("watch")->size() == 32);
             const lmap::Marker* target = nullptr;
             for (const auto& m : st.data.mapgenie.markers) {
                 if (m.progressKey == ahol->front()) { target = &m; break; }
@@ -2943,6 +3066,15 @@ int main(int argc, char** argv) {
                 CHECK(lmap::counterDifference(165, 153, count) && rise.next(count));
                 CHECK(lmap::counterDifference(167, 154, count) && rise.next(count));  // met with its own base model
                 CHECK(!lmap::counterDifference(3, 4, count));
+                // Two or three scanned between two readings (25 December 2026: 29 then 31): as many finds. More
+                // than that, or a lower count, is another save. The other counters keep to a rise of one
+                lmap::CounterRise several;
+                CHECK(several.rise(29, 3) == 0 && several.rise(31, 3) == 2 && several.rise(31, 3) == 0 &&
+                      several.rise(34, 3) == 3 && several.rise(38, 3) == 0 && several.rise(37, 3) == 0 && several.rise(38, 3) == 1);
+                CHECK(lmap::counterMostAtOnce('u') == 3 && lmap::counterMostAtOnce('x') == 1 && lmap::counterMostAtOnce('y') == 1);
+                // Seen late, they were scanned further back along the path
+                CHECK(lmap::counterTrailSeconds('u', 1) == 10 && lmap::counterTrailSeconds('u', 2) == 60 &&
+                      lmap::counterTrailSeconds('x', 1) == 60);
                 // Never from the count alone: the vehicles met before the mod have no place
                 std::vector<std::string> placed;
                 lmap::GameSyncResolver standouts;
@@ -3040,8 +3172,8 @@ int main(int argc, char** argv) {
             };
             const std::vector<uint32_t> aholIds = poolHashes("ahol");
             const std::vector<uint32_t> watchIds = poolHashes("watch");
-            CHECK(aholIds.size() == 112 && items.poolItemCount("ahol") == 112);
-            CHECK(watchIds.size() == 34 && items.poolItemCount("watch") == 34);
+            CHECK(aholIds.size() == 9 && items.poolItemCount("ahol") == 9);
+            CHECK(watchIds.size() == 32 && items.poolItemCount("watch") == 32);
             const std::filesystem::path learnedPath = std::filesystem::temp_directory_path() / "leonidanativemap_learned_test.txt";
             std::filesystem::remove(learnedPath);
             {
@@ -3060,20 +3192,58 @@ int main(int argc, char** argv) {
             catchUp.resolve(items, {aholIds[0], watchIds[0]}, caught, &learned);
             CHECK(caught.size() == 1 && caught[0] == ahol->front());
             std::filesystem::remove(learnedPath);
+            {
+                // Resync to the loaded save (#26): only what the game can tell marker by marker is unticked
+                const lmap::GameItem* plainItem = nullptr;
+                const lmap::GameItem* kit = nullptr;
+                const lmap::GameItem* counter = nullptr;
+                std::vector<uint32_t> wrecks;
+                bool watchCounted = false;
+                for (const auto& item : items.items()) {
+                    if (!plainItem && item.kind == 'c' && !items.companions(item.progressKey)) plainItem = &item;
+                    if (!kit && item.kind == 'k') kit = &item;
+                    if (!counter && lmap::isCounterKind(item.kind)) counter = &item;
+                    if (item.kind == 's' && item.progressKey == "kenton_wrecks") wrecks.push_back(item.hash);
+                    if ((item.kind == 'n' || lmap::isCounterKind(item.kind)) && item.progressKey == "watch") watchCounted = true;
+                }
+                CHECK(plainItem && kit && counter && wrecks.size() == 30);
+                using Keys = std::vector<std::string>;
+                CHECK(lmap::resyncUnticks(items, {}, {plainItem->hash}, nullptr, {}) == Keys{plainItem->progressKey});
+                CHECK(lmap::resyncUnticks(items, {plainItem->hash}, {plainItem->hash}, nullptr, {}).empty());        // found wins
+                CHECK(lmap::resyncUnticks(items, {}, {plainItem->hash}, nullptr, {plainItem->progressKey}).empty());  // kept by another id
+                CHECK(lmap::resyncUnticks(items, {}, {kit->hash, counter->hash, 0x12345678u}, nullptr, {}).empty());
+                // A set with one member missing: none of its markers stays
+                CHECK(lmap::resyncUnticks(items, {wrecks.begin() + 1, wrecks.end()}, {wrecks[0]}, nullptr, {}).size() == 35);
+                CHECK(lmap::resyncUnticks(items, wrecks, {}, nullptr, {}).empty());
+                // A position item: its learnt marker only; unlearnt, nobody knows which marker it was
+                CHECK(lmap::resyncUnticks(items, {}, {aholIds[0]}, nullptr, {}).empty());
+                CHECK(lmap::resyncUnticks(items, {}, {aholIds[0]}, &learned, {}) == Keys{ahol->front()});
+                // A whole pool answered with nothing found: all its markers, unless a counter ticks them too
+                const auto* watchPool = items.pool("watch");
+                CHECK(watchPool && lmap::resyncUnticks(items, {}, watchIds, nullptr, {}).size() == (watchCounted ? 0 : watchPool->size()));
+                CHECK(lmap::resyncUnticks(items, {watchIds[0]}, {watchIds.begin() + 1, watchIds.end()}, nullptr, {}).empty());
+                CHECK(lmap::resyncUnticks(items, {}, {watchIds.begin() + 1, watchIds.end()}, nullptr, {}).empty());  // one not answered
+            }
             // A pool with as many ids as markers: all its markers once every id is found, only once
             caught.clear();
             std::vector<uint32_t> watchAllButOne(watchIds.begin(), watchIds.end() - 1);
             catchUp.resolve(items, watchAllButOne, caught, nullptr);
             CHECK(caught.empty());
             catchUp.resolve(items, {watchIds.back()}, caught, nullptr);
-            CHECK(caught.size() == 34 && caught == *items.pool("watch"));
+            CHECK(caught.size() == 32 && caught == *items.pool("watch"));
             caught.clear();
             catchUp.resolve(items, watchIds, caught, nullptr);
             CHECK(caught.empty());
             // ...never for a pool with fewer ids than markers
-            CHECK(items.poolItemCount("hoop") < items.pool("hoop")->size());
-            catchUp.resolve(items, poolHashes("hoop"), caught, nullptr);
+            CHECK(items.poolItemCount("reading") < items.pool("reading")->size());
+            catchUp.resolve(items, poolHashes("reading"), caught, nullptr);
             CHECK(caught.empty());
+            // Found before the mod: a scan is ticked at load by its own marker (The Wonder Whale), and a pair
+            // learnt by an older version is no longer looked at
+            CHECK(items.pool("hoop") == nullptr && items.find(0x38DCB1B5u) && items.find(0x38DCB1B5u)->kind == 'c');
+            catchUp.resolve(items, {0x38DCB1B5u}, caught, &learned);
+            CHECK(caught == std::vector<std::string>{"mg:1091716"});
+            caught.clear();
             // A category counter reported without a position means the whole category is found
             uint32_t catId = 0;
             for (const auto& item : items.items()) {
@@ -3855,7 +4025,7 @@ int main(int argc, char** argv) {
         CHECK(st.data.presets[0].name.size() <= lmap::MapDataStore::kMaxPresetName);
         CHECK(shown(P0 + static_cast<int>(lmap::MapDataStore::kMaxPresets) - 1) && shown(lmap::BTN_USER_PRESET_ADD));
         for (const auto& b : st.buttons) {
-            if (b.id < lmap::BTN_USER_PRESET_ADD) continue;
+            if (b.id < lmap::BTN_USER_PRESET_ADD || b.id >= lmap::BTN_PHOTO_PREV) continue;  // those of the card are elsewhere
             CHECK(b.rect.left >= st.menuRect.left && b.rect.right <= st.menuRect.right && b.rect.bottom <= st.menuRect.bottom);
         }
         CHECK(st.listRect.bottom - st.listRect.top > 300.0f);
@@ -4041,6 +4211,20 @@ int main(int argc, char** argv) {
         st.cfg.minimapSize = lmap::MinimapSize::Normal;
         lmap::startSetupMinimap(st);
         CHECK(page() == Step::Minimap && !click(lmap::BTN_SETUP_BACK) && lmap::setupPageCount(st) == 1);
+        // Issue 28: a build that cannot reach VISE does not advise it on the Minimap page nor in the note
+        {
+            using std::string;
+            CHECK(string(lmap::setupPage(Step::Minimap, false, true).text) == "setup.minimap.text" &&
+                  string(lmap::setupPage(Step::Minimap, true, true).text) == "setup.minimap.text_vise" &&
+                  string(lmap::setupPage(Step::Minimap, false, false).text) == "setup.minimap.text_no_vise");
+            CHECK(string(lmap::minimapModNote(true)) == "input.minimap_mod_experimental" &&
+                  string(lmap::minimapModNote(false)) == "input.minimap_mod_experimental_no_vise" && lmap::kViseReachable);
+            const std::wstring advised = st.texts.text("setup.minimap.text");
+            const std::wstring plain = st.texts.text("setup.minimap.text_no_vise");
+            const std::wstring note = st.texts.text("input.minimap_mod_experimental_no_vise");
+            CHECK(!plain.empty() && advised.find(plain) == 0 && plain.find(L"VISE") == std::wstring::npos &&
+                  !note.empty() && note.find(L"VISE") == std::wstring::npos);
+        }
         CHECK(click(C0) && lmap::setupPageCount(st) == 2 && click(lmap::BTN_SETUP_NEXT) && page() == Step::MinimapSize);
         CHECK(click(lmap::BTN_SETUP_BACK) && page() == Step::Minimap && lmap::setupPageIndex(st) == 0);
         CHECK(click(lmap::BTN_SETUP_NEXT) && click(C0 + 1) && click(lmap::BTN_SETUP_NEXT));
@@ -4683,7 +4867,8 @@ int main(int argc, char** argv) {
             {"card scrolled", [&] { st.detailScroll = 44.0f; }},
             {"marker ticked", [&] { ++cat.collectedCount; }},
             {"marker unticked", [&] { --cat.collectedCount; }},
-            {"markers hidden", [&] { st.cfg.overlayEnabled = !st.cfg.overlayEnabled; }},
+            {"markers hidden", [&] { st.cfg.overlayEnabled = false; }},
+            {"markers shown", [&] { st.cfg.overlayEnabled = true; }},
             {"source", [&] { st.cfg.source = lmap::MapSource::Both; }},
             {"collected hidden", [&] { st.cfg.hideCollected = !st.cfg.hideCollected; }},
             {"sync delay", [&] { st.cfg.autoSync = false; st.cfg.syncDelayMs += 5; }},
@@ -4716,6 +4901,63 @@ int main(int argc, char** argv) {
         ask();
         gate.reset();
         CHECK(ask() && !ask());
+
+        // The markers hidden (O), nothing drawn follows the map: moving it draws nothing, not 159 times a second (#30)
+        {
+            const lmap::Config shownCfg = st.cfg;
+            const auto shownMap = st.nativeMap;
+            const float shownFade = st.pinFade;
+            st.cfg.overlayEnabled = false;
+            CHECK(ask() && !ask());
+            for (int i = 0; i < 5; ++i) {
+                st.nativeMap.fullComposite.c[3][0] += 0.5f;
+                st.nativeMap.camCenterX += 1.0f;
+                st.nativeMap.camZoom += 0.1f;
+                st.pinFade *= 0.9f;
+                CHECK(!ask());
+            }
+            st.pinnedMarker = {lmap::MapSource::MapGenie, 5};  // its beacon is hidden with them
+            st.nativeMap.camCenterX += 1.0f;
+            CHECK(!ask() && !ask());
+            ++cat.collectedCount;  // the banner counts it
+            CHECK(ask() && !ask());
+            --cat.collectedCount;
+            CHECK(ask() && !ask());
+            st.menuOpen = true;
+            CHECK(ask() && ask());
+            st.menuOpen = false;
+            CHECK(ask() && !ask());
+            st.cfg.overlayEnabled = true;
+            CHECK(ask() && ask());  // the pinned marker is back
+            st.pinnedMarker = {};
+            st.cfg = shownCfg;
+            st.nativeMap = shownMap;
+            st.pinFade = shownFade;
+            CHECK(ask() && !ask());
+        }
+
+        // The window itself: over the map only when something of the mod shows there (#30)
+        {
+            lmap::OverlayAppState w;
+            CHECK(!w.windowWanted());
+            w.nativeMap.active = true;
+            CHECK(w.windowWanted());
+            w.cfg.overlayEnabled = false;
+            CHECK(w.cfg.showMapBanner && w.windowWanted());  // the banner stays, and says how to bring them back
+            w.cfg.showMapBanner = false;
+            CHECK(!w.windowWanted());
+            w.toastTimer = 1.0;
+            CHECK(w.windowWanted());
+            w.toastTimer = 0.0;
+            w.menuOpen = true;
+            CHECK(w.windowWanted());
+            w.menuOpen = false;
+            w.cfg.cursorProbe = 1;  // the research marks
+            CHECK(w.windowWanted());
+            w.cfg.cursorProbe = 0;
+            w.cfg.overlayEnabled = true;
+            CHECK(w.windowWanted());
+        }
 
         // Animated or interactive: every time, then once more when it is over
         st.toastTimer = 1.0;
@@ -5044,7 +5286,166 @@ int main(int argc, char** argv) {
         CHECK(settings() == atFirst);
         st.settingsOpen.fill(true);
         draw();
-        CHECK(settings() == 36);  // none lost (the Route key: 32, the controller menu: 33, the search circle: 34, the districts: 35, the copies: 36)
+        CHECK(settings() == 39);  // none lost (the Route key: 32, the controller menu: 33, the search circle: 34, the districts: 35, the copies: 36, the resync: 37, the surveys and their key: 39)
+        {
+            const auto row = std::find_if(st.menuRows.begin(), st.menuRows.end(),
+                [](const auto& r) { return r.kind == lmap::MenuListRow::Kind::SettingItem && r.settingId == lmap::SET_SURVEYS; });
+            CHECK(row != st.menuRows.end() && !st.cfg.surveys);
+            const float scroll = st.listScroll;
+            const float at = (row - st.menuRows.begin()) * 31.0f + 15.0f;
+            st.listScroll = std::max(0.0f, at - 100.0f);  // in view
+            draw();
+            click(st.listRect.left + 60.0f, st.listRect.top + at - st.listScroll);
+            CHECK(st.cfg.surveys);
+            saveShot(d2dCtx.Get(), rt.Get(), "releves-reglage");
+            click(st.listRect.left + 60.0f, st.listRect.top + at - st.listScroll);
+            CHECK(!st.cfg.surveys);
+            st.listScroll = scroll;
+            draw();
+        }
+        {
+            // The card: pictures, place and note of the player's own (marker_edits.h)
+            using namespace lmap;
+            const auto baseBefore = st.baseDir;
+            const auto pinnedBefore = st.pinnedMarker;
+            const int circleBefore = st.data.searchCircleM;
+            st.baseDir = std::filesystem::temp_directory_path() / "leonida_test_card";
+            std::filesystem::remove_all(st.baseDir);
+            std::filesystem::create_directories(st.baseDir / "releves" / "photos");
+            st.edits.load(st.baseDir / "releves" / "fiches.json");
+            const std::string key = "mg:1097923";
+            const MarkerRef ref = st.data.refOf(key);
+            CHECK(ref.valid());
+            const Marker origin = *st.data.getMarker(ref);
+            const auto has = [&](int id) { return std::any_of(st.buttons.begin(), st.buttons.end(), [&](const auto& b) { return b.id == id; }); };
+            const auto press = [&](int id) {
+                const auto b = std::find_if(st.buttons.begin(), st.buttons.end(), [&](const auto& x) { return x.id == id; });
+                if (b == st.buttons.end()) return false;
+                click((b->rect.left + b->rect.right) * 0.5f, (b->rect.top + b->rect.bottom) * 0.5f);
+                return true;
+            };
+            const auto drawPhoto = [&] { for (int i = 0; i < 40; ++i) { draw(); if (!ui.pictureUnfinished()) return true; Sleep(5); } return false; };
+            st.detailScroll = 0.0f;
+            st.pinnedMarker = ref;
+            draw();
+            CHECK(!has(BTN_PHOTO_DELETE) && !has(BTN_PLACE_HERE) && !has(BTN_PLACE_ORIGINAL) && has(BTN_NOTE_EDIT));
+            const float plain = st.detailRect.bottom - st.detailRect.top;
+            SurveyRecord r;
+            r.id = "a"; r.marker = key; r.link = MarkerLink::Near; r.x = origin.wx + 12.0; r.y = origin.wy; r.z = 5.0;
+            for (int i = 0; i < 3; ++i) {
+                Picture p;
+                p.w = 640; p.h = 360;
+                for (int y = 0; y < p.h; ++y) for (int x = 0; x < p.w; ++x) {
+                    const uint8_t v = static_cast<uint8_t>(60 + 40 * i + (x / 40 + y / 40) % 2 * 60);
+                    p.bgra.insert(p.bgra.end(), {v, static_cast<uint8_t>(v / 2), static_cast<uint8_t>(255 - v), 255});
+                }
+                const auto jpeg = encodeJpeg(p);
+                r.photos.push_back("a-" + std::to_string(i) + ".jpg");
+                std::ofstream(st.baseDir / "releves" / "photos" / r.photos.back(), std::ios::binary).write(reinterpret_cast<const char*>(jpeg.data()), static_cast<std::streamsize>(jpeg.size()));
+            }
+            r.photos.push_back("gone.jpg");
+            st.surveys.add(r);
+            for (int look = 0; look < 4; ++look) {
+                st.cfg.iconStyle = look;
+                CHECK(drawPhoto());
+                saveShot(d2dCtx.Get(), rt.Get(), ("fiche-photo-" + std::to_string(look)).c_str());
+            }
+            CHECK(st.detailRect.bottom - st.detailRect.top > plain + 150.0f && st.detailRect.bottom <= st.viewH);
+            CHECK(st.card.photos.size() == 4 && press(BTN_PHOTO_NEXT) && st.card.index == 1);
+            CHECK(press(BTN_PHOTO_MAIN) && st.card.index == 0);
+            draw();
+            CHECK(st.card.photos.front() == "a-1.jpg" && st.edits.find(key)->mainPhoto == "a-1.jpg");
+            CHECK(press(BTN_PHOTO_DELETE) && st.photoToDelete.empty());
+            draw();
+            CHECK(press(BTN_PHOTO_NEXT));  // something else: no longer armed
+            draw();
+            CHECK(press(BTN_PHOTO_PREV) && press(BTN_PHOTO_DELETE) && st.photoToDelete.empty());
+            draw();
+            CHECK(press(BTN_PHOTO_DELETE) && st.photoToDelete == "a-1.jpg");
+            draw();
+            CHECK(st.card.photos.size() == 3 && !(st.edits.find(key) && !st.edits.find(key)->mainPhoto.empty()));
+            CHECK(press(BTN_PHOTO_PREV));  // to the one that is gone
+            CHECK(drawPhoto());
+            CHECK(st.card.photos.size() == 2);  // passed over
+
+            CHECK(press(BTN_PLACE_HERE) && st.data.getMarker(ref)->wx == r.x && st.data.getMarker(ref)->moved);
+            draw();
+            saveShot(d2dCtx.Get(), rt.Get(), "fiche-precisee");
+            RouteRequest route;
+            bridge.takeRoute(route);
+            st.routeMarker = ref;
+            CHECK(!has(BTN_PLACE_HERE) && press(BTN_PLACE_ORIGINAL) && st.data.getMarker(ref)->wx == origin.wx);
+            CHECK(bridge.takeRoute(route) && std::fabs(route.wx - origin.wx - st.cfg.offsetWx) < 0.01);  // the route follows
+            st.routeMarker = {};
+            draw();
+            CHECK(has(BTN_PLACE_HERE));
+            {
+                // The same in each language, every one with these texts of its own
+                const lmap::Translations savedTexts = st.texts;
+                st.texts.load(assetsDir / "data" / "lang", "en");
+                const std::wstring english = st.texts.text("ui.note_edit");
+                for (const std::string lang : {"fr", "en", "de", "ru", "zh", "es", "pt-BR", "it", "pl"}) {
+                    st.texts.load(assetsDir / "data" / "lang", lang);
+                    CHECK((st.texts.text("ui.note_edit") == english) == (lang == "en"));
+                    st.card.index = 1;
+                    CHECK(drawPhoto());
+                    saveShot(d2dCtx.Get(), rt.Get(), "fiche-langue-" + lang);
+                }
+                st.card.index = 0;
+                st.texts = savedTexts;
+                draw();
+            }
+
+            // The note: every key is its own, given up only when asked twice, kept when the menu goes
+            CHECK(press(BTN_NOTE_EDIT) && st.noteEditing && st.typingText());
+            draw();
+            const std::wstring guide = st.note.text();
+            const bool collected = st.data.getMarker(ref)->collectedCached;
+            for (wchar_t c : std::wstring(L"CGNUP")) {
+                input.onKeyDown(st, bridge, tel, c);
+                input.onChar(st, c);
+            }
+            input.onKeyDown(st, bridge, tel, VK_RETURN);
+            input.onChar(st, L'\r');
+            input.onChar(st, L'é');
+            CHECK(st.note.text() == guide + L"CGNUP\né" && st.menuOpen && st.data.getMarker(ref)->collectedCached == collected);
+            draw();
+            CHECK(st.noteLines);
+            saveShot(d2dCtx.Get(), rt.Get(), "fiche-note");
+            input.onKeyDown(st, bridge, tel, VK_UP);
+            CHECK(st.note.caret() < st.note.text().size());
+            draw();
+            input.onKeyDown(st, bridge, tel, VK_ESCAPE);
+            CHECK(st.noteEditing);
+            CHECK(!press(BTN_DETAIL_COLLECT) && st.noteEditing);
+            click(st.listRect.left + 60.0f, st.listRect.top + 40.0f);
+            CHECK(st.noteEditing && st.pinnedMarker == ref);
+            st.leaveNote(true);  // as the menu closes
+            draw();
+            CHECK(press(BTN_NOTE_EDIT) && st.note.text() == guide + L"CGNUP\né");
+            draw();
+            CHECK(press(BTN_NOTE_SAVE) && !st.noteEditing && st.data.getMarker(ref)->displayDescription() == guide + L"CGNUP\né");
+            draw();
+            CHECK(press(BTN_NOTE_EDIT));
+            input.onKeyDown(st, bridge, tel, VK_ESCAPE);  // nothing changed: at once
+            CHECK(!st.noteEditing);
+            draw();
+            CHECK(press(BTN_NOTE_EDIT));
+            draw();
+            CHECK(press(BTN_NOTE_ORIGINAL) && st.data.getMarker(ref)->wnoteOwn.empty());
+            // In a search circle: neither picture, place nor note
+            st.data.searchCircleM = 100;
+            draw();
+            if (st.data.vague(*st.data.getMarker(ref))) CHECK(!has(BTN_PHOTO_DELETE) && !has(BTN_PLACE_HERE) && !has(BTN_NOTE_EDIT));
+            st.data.searchCircleM = circleBefore;
+            st.data.applyEdit(key, nullptr);
+            st.surveys = {};
+            st.edits = {};
+            st.pinnedMarker = pinnedBefore;
+            st.baseDir = baseBefore;
+            draw();
+            std::printf("[PASS] Card: pictures, place and note of the player's own\n");
+        }
         {
             // The search circle in the settings: a click goes to the next size
             const auto row = std::find_if(st.menuRows.begin(), st.menuRows.end(),
@@ -5107,7 +5508,7 @@ int main(int argc, char** argv) {
             std::ofstream(dir / "backups" / "progress-20261219.json") << "{";
             recount();
             CHECK(counted() == 40);
-            CHECK(clickRow(lmap::SET_RESTORE) && st.restoreOpen && st.progressCopies.size() == 4 && settings() == 41);  // and the note
+            CHECK(clickRow(lmap::SET_RESTORE) && st.restoreOpen && st.progressCopies.size() == 4 && settings() == 44);  // and the note
             CHECK(clickRow(lmap::SET_RESTORE_NOTE) && st.restoreOpen);
             const int C0 = lmap::SET_RESTORE_COPY_0;
             CHECK(clickRow(C0) && st.restoreArmed < 0 && clickRow(C0 + 3) && st.restoreArmed < 0);  // the same as now, unreadable
@@ -5146,11 +5547,41 @@ int main(int argc, char** argv) {
             st.animTime += 1.0;
             CHECK(clickRow(C0) && counted() == 33);
             // Closed with the menu, or by its own line
-            CHECK(clickRow(lmap::SET_RESTORE) && !st.restoreOpen && settings() == 36);
+            CHECK(clickRow(lmap::SET_RESTORE) && !st.restoreOpen && settings() == 39);
             CHECK(clickRow(lmap::SET_RESTORE) && st.restoreOpen);
             st.leavePresetEditing();
             draw();
-            CHECK(!st.restoreOpen && settings() == 36);
+            CHECK(!st.restoreOpen && settings() == 39);
+            {
+                // Resync to the loaded save (#26): asked at the first click, sent to the game's side at the second
+                CHECK(clickRow(lmap::SET_RESYNC) && st.resyncArmed && !st.resyncWaiting);
+                CHECK(clickRow(lmap::SET_RESYNC) && st.resyncArmed && !st.resyncWaiting);  // a double click is one click
+                CHECK(clickRow(lmap::SET_COLLECT_SOUND) && !st.resyncArmed && clickRow(lmap::SET_COLLECT_SOUND));
+                CHECK(clickRow(lmap::SET_RESYNC) && st.resyncArmed && !bridge.resyncRequested.load());
+                st.animTime += 1.0;
+                CHECK(clickRow(lmap::SET_RESYNC) && st.resyncWaiting && !st.resyncArmed && bridge.resyncRequested.exchange(false));
+                CHECK(clickRow(lmap::SET_RESYNC) && !st.resyncArmed);  // while the game is read: nothing more
+                st.resyncWaiting = false;
+                st.cfg.gameSync = false;
+                st.toastTimer = 0.0;
+                CHECK(clickRow(lmap::SET_RESYNC) && !st.resyncArmed && st.toastText == st.texts.text("input.resync_off"));
+                st.cfg.gameSync = true;
+                // The answer: the markers go, and the progress as it was is kept in the list of copies
+                st.data.progress.collected = {some.begin(), some.begin() + 30};
+                recount();
+                CHECK(st.data.resyncProgress({some[0], some[1], some[35], "no such marker"}, "20991231-230000") == 2);
+                CHECK(counted() == 28 && st.data.progress.collected.size() == 28 && !st.data.progress.isCollected(some[0]));
+                st.readProgressCopies();
+                CHECK(!st.progressCopies.empty() && st.progressCopies[0].beforeRestore() && st.progressCopies[0].collected.size() == 30);
+                CHECK(st.data.resyncProgress({some[0], some[39]}, "20991231-230100") == 0 && counted() == 28);
+                lmap::SharedBridge::ResyncAnswer sent, got;
+                CHECK(!bridge.takeResync(got));
+                sent.ok = true;
+                sent.found = {1, 2};
+                sent.notFound = {3};
+                bridge.pushResync(sent);
+                CHECK(bridge.takeResync(got) && got.ok && got.found.size() == 2 && got.notFound.size() == 1 && !bridge.takeResync(got));
+            }
             st.cfg.gameSync = savedSync;
             st.data.progressPath = savedPath;
             st.data.progress = savedProgress;

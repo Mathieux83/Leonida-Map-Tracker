@@ -15,6 +15,7 @@
 #include "redraw_gate.h"
 #include "shared_state.h"
 #include "single_instance.h"
+#include "survey_desk.h"
 #include "tile_manager.h"
 #include "ui_renderer.h"
 
@@ -47,7 +48,7 @@ private:
 
     HWND findGameWindow() const;
     void syncToGameWindow();
-    void setMenuMode(bool open);
+    void setMenuMode(bool open, bool refocusGame = true);
     bool copyAsked();  // by the .ini, or for ReShade
     // DPI the picture is drawn at: the window's, times the size of the interface chosen in the menu
     float uiDpi() const { return m_dpi * std::clamp(m_state.cfg.uiScale, 0.5f, 2.0f); }
@@ -66,6 +67,8 @@ private:
     int m_height = 720;
     float m_dpi = 96.0f;
     bool m_visible = false;
+    ULONGLONG m_frontCheckMs = 0;      // next look at whether the overlay is still in front of the game (#24)
+    int m_frontLogs = 0;
     bool m_graphicsSeen = false;  // made at least once: if not, this system may never show the overlay
     UINT m_swapChainFlags = 0;
     HANDLE m_frameLatencyWaitable = nullptr;
@@ -102,6 +105,7 @@ private:
     InputController m_input;
     RedrawGate m_redraw;
     SingleInstance m_instance;
+    SurveyDesk m_surveys;
 
     std::atomic<bool> m_running{false};
     std::atomic<bool> m_cleanupDone{true};

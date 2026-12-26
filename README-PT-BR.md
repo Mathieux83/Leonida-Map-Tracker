@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <sub>Versão 1.39 · build do jogo <code>1794606036</code> · VODKA + ViceHook ou VISE · mod de <b>Dimouch-Mod</b><br>
+  <sub>Versão 1.44 · build do jogo <code>1794606036</code> · VODKA + ViceHook ou VISE · mod de <b>Dimouch-Mod</b><br>
   Continuação não oficial do LeonidaInteractiveMap 1.0.0 (<a href="#licenças-e-créditos">créditos</a>)</sub>
 </p>
 
@@ -40,6 +40,7 @@ Um plugin `.asi` que mostra colecionáveis e lugares interessantes **no mapa do 
 - 💯 **Aba “100%“:** o que o jogo conta, linha por linha, e o que ainda falta.
 - 🏙️ **Progresso por bairro:** 29 bairros, a porcentagem de cada um e um percurso pelo que falta nele.
 - ↩️ **Restaurar o progresso:** uma cópia por dia de jogo, recuperada com dois cliques nas configurações.
+- 🔁 **Ajustar ao save carregado:** jogo novo ou save mais antigo? Um botão nas configurações tira as marcas que esse save não tem.
 - 📍 **Minimapa:** os itens mais próximos que faltam, com os ícones do jogo ou do mod. Você ativa isso no menu.
 - 🔎 **Filtros, busca, predefinições próprias** e teleporte, tudo no menu dentro do jogo.
 - 🧭 **Rota e percurso:** o GPS do jogo até o item mais próximo, ou um percurso pelos 10 mais próximos, uma parada depois da outra.
@@ -77,7 +78,7 @@ O mod foi testado com ViceHook 0.10.0 e 0.3.3.
 <summary><b>Atualizar, verificar, remover, VISE</b></summary>
 
 - **Com o VISE** (recomendado): copie os mesmos arquivos para a pasta `plugins` em vez de `mods`. O log passa a ser `vise.log`, ao lado de `vodka.exe`; as linhas do mod começam com `[ViceHook] [LeonidaMap]`. Testado com VISE 0.9.1.
-- **Verificar se está funcionando:** em `mods\ViceHook.log` aparece uma linha `Initializing LeonidaNativeMap v1.39`.
+- **Verificar se está funcionando:** em `mods\ViceHook.log` aparece uma linha `Initializing LeonidaNativeMap v1.44`.
 - **Atualizar:** feche o jogo e substitua `LeonidaNativeMap.asi` e as pastas `data` e `icons`. Mantenha `LeonidaNativeMap.ini`, `filters.txt`, `presets.txt`, `progress.json` e `learned_items.txt`. Neles ficam suas configurações, filtros, predefinições, seu progresso e as associações aprendidas.
 - **Só um mod de mapa por vez:** remova `LeonidaMap.asi` (a versão original) e cópias antigas deste mod com outro nome. Senão, elas também seriam carregadas.
 - **Seu progresso** fica em `LeonidaMap\progress.json`, com uma cópia de segurança ao lado (`progress.json.bak`). Para começar do zero, feche o jogo e apague os dois.
@@ -128,6 +129,7 @@ Os ícones ficam adiantados ou atrasados quando o mapa se move? Então experimen
 - **Guia de configuração na primeira vez que você abre o mapa:** idioma, marcadores, primeiro filtro, minimapa, som. Você pode abri-lo de novo nas configurações.
 - **No mapa de pausa:** mais de 4.000 marcadores do MapGenie, mais os do Gamersky. Eles ficam no lugar certo também em ultrawide. Ao passar por cima aparece uma ficha com título, local, distância e status, **com o mouse ou com o seletor do mapa no controle**. No controle: **segure Y/△** para marcar o item da ficha como encontrado, **segure X/□** para se teleportar até lá (longe dos ícones do jogo, o X também coloca um marcador do jogo; um toque curto no X o remove).
 - **Filtros e predefinições:** os filtros ficam guardados até a próxima sessão. Você salva até oito seleções próprias, cada uma com um nome.
+- **Registros (desligados por padrão):** com a configuração “Registros (foto e posição dos achados)“ ligada, a cada item que você pega o mod guarda algumas fotos do jogo e a sua posição. A ficha passa a mostrá-las, e o marcador vai para onde o item realmente estava. Tudo fica no seu PC (`LeonidaMap\releves`), nada é enviado. As fotos exigem o Windows 11. Com “Editar a nota“ você escreve a sua própria nota.
 - **Rota e percurso:** `U` coloca o destino do jogo, com a rota do GPS, no item mais próximo que falta nos seus filtros (no mapa: no ponto sob o cursor). Quando ele é encontrado, o destino passa para o próximo da mesma categoria. `Shift` + `U` inicia um percurso pelos 10 itens mais próximos (de 5 a 20); o destino avança sozinho quando o item é encontrado ou quando você chegou perto e seguiu em frente. As duas coisas também funcionam pelos botões da ficha, com o menu aberto. Com o VISE 0.9.8 ou mais recente, a rota e o percurso têm um traçado próprio, desenhado como o de uma missão: o seu destino continua sendo seu e os dois aparecem lado a lado (`route_slot=0` no `.ini`: como antes).
 - **Menu do controle:** R3 + direcional para baixo abre no jogo (não no mapa de pausa) um pequeno menu: seu progresso, o item mais próximo (ou a parada do percurso) e quantos faltam num raio de 200 m; rota, percurso e teleporte até o mais próximo, para todos os filtros ou uma categoria; tamanho do percurso; círculo de busca; marcar como encontrado; e a seção **Exibição** (ícones no mapa, modo do minimapa até “Nada“, itens encontrados visíveis ou ocultos). Para cima e para baixo para escolher, esquerda e direita para mudar, A/✕ confirma, B/○ sai. Enquanto ele está aberto, os botões ficam fora do jogo; no carro, a direção continua com o jogo. Você muda a combinação de botões nas configurações (seção Teclas); `pad_menu=0` no `.ini` desativa o menu.
 - **Círculo de busca (sem spoilers):** configuração “Círculo de busca“ (seção No mapa, ou no menu do controle): 25, 50, 100 ou 150 m. Cada item ainda não encontrado aparece só como um círculo que o contém, sempre o mesmo; o item nunca fica no centro. Rota, percurso, teleporte e minimapa apontam para o círculo; a ficha esconde o texto do guia. Não está achando? “Mostrar o local exato“, na ficha ou no menu do controle.
@@ -143,7 +145,7 @@ Os ícones ficam adiantados ou atrasados quando o mapa se move? Então experimen
 - **Acompanhamento de coleta:** um painel que mostra, grupo por grupo, o que ainda falta. Com o menu aberto, você o arrasta com o mouse.
 - **Sincronização com o jogo:** o que o jogo informa como encontrado é marcado, se quiser com um som curto. O mod nunca desmarca nada.
 - **Ícones no minimapa:** o jogo mostra os **5, 10 ou 20 itens mais próximos que faltam** num raio de 300 m. Isso vem **desativado** no início.
-- **Com o VISE (recomendado):** os ícones do jogo mostram os ícones do mod no seu tema, no minimapa e no mapa grande. O próprio jogo os desenha, então eles não se deslocam. Coloque “Minimapa“ em “Jogo (ícones mod)“. Até 40 famílias por sessão; `vise_icons=0` no `.ini` mantém os ícones do jogo. O cartão do jogo sobre um ícone do mod mostra o nome do item (`blip_names=0`: “Pick-up”, o texto do jogo).
+- **Com o VISE (recomendado):** os ícones do jogo mostram os ícones do mod no seu tema, no minimapa e no mapa grande. O próprio jogo os desenha, então eles não se deslocam. Coloque “Minimapa“ em “Jogo (ícones mod)“. Você pode trocar de tema durante o jogo; `vise_icons=0` no `.ini` mantém os ícones do jogo. O cartão do jogo sobre um ícone do mod mostra o nome do item (`blip_names=0`: “Pick-up”, o texto do jogo).
 - **Ou os ícones do mod:** coloque “Minimapa“ em “Mod“. Aí o mod desenha os próprios ícones no seu tema. Ajuste também “Tamanho do minimapa do jogo“ igual ao do jogo. Isso é **experimental**: se os ícones se deslocarem demais, volte para “Jogo“.
 
 <p align="center">
@@ -155,8 +157,8 @@ Os ícones ficam adiantados ou atrasados quando o mapa se move? Então experimen
 
 Dependendo do tipo, o jogo diz exatamente qual item você encontrou, só que encontrou um, ou nada. Resumindo:
 
-- **Sozinho, inclusive o que você achou antes do mod:** cartas colecionáveis, flamingos, trocas de livros, dobrões, armas únicas, operações ilegais, acrobacias, assaltos, drones, desafios de corrida, estandes de tiro.
-- **Sozinho, mas só daqui para frente:** revistas, livros e quadrinhos, arte de rua, relógios, meteoritos, saltos de base, meditação, caixas eletrônicos rebocáveis, laboratórios, veículos de destaque (ao escanear).
+- **Sozinho, inclusive o que você achou antes do mod:** cartas colecionáveis, flamingos, trocas de livros, dobrões, armas únicas, operações ilegais, acrobacias, assaltos, drones, desafios de corrida, estandes de tiro, locais do WAiNK, descobertas subaquáticas, cestas, quase toda a arte de rua, visuais e tatuagens de revistas.
+- **Sozinho, mas só daqui para frente:** revistas, livros e quadrinhos, relógios, meteoritos, saltos de base, meditação, caixas eletrônicos rebocáveis, laboratórios, veículos de destaque (ao escanear).
 - **À mão:** caixas eletrônicos comuns, contatos, veículos excepcionais e o resto.
 
 As exceções estão na tabela.
@@ -171,7 +173,8 @@ As exceções estão na tabela.
 | Operações ilegais (40) e seus cofres (40) | ✅ para os locais que o jogo informa como concluídos | ✅ automático |
 | Variantes únicas de armas (98) | ✅ se a arma está no inventário do personagem jogado | ✅ ao receber |
 | Revistas, livros e quadrinhos | ✋ à mão | ✅ pelo contador do jogo, o mais próximo num raio de 60 m |
-| Arte de rua do Ahol, relógios, meteoritos, demais cestas, tatuagens e visuais de revistas, locais do WAiNK, descobertas subaquáticas, itens sem nome | ✋ à mão. Exceções: um tipo encontrado por completo (arte de rua, relógios, tatuagens, visuais da Lucia, quatro séries de cartas) e itens que o mod já reconheceu uma vez | ✅ o mais próximo num raio de 60 m |
+| Locais do WAiNK, descobertas subaquáticas, cestas, visuais do Jason; quase todos: arte de rua do Ahol (103 de 112), visuais da Lucia (13 de 15), tatuagens (13 de 17) | ✅ ao carregar o save | ✅ automático |
+| O resto desses tipos, relógios, meteoritos, itens sem nome | ✋ à mão. Exceções: um tipo encontrado por completo (arte de rua, relógios, tatuagens, visuais da Lucia, quatro séries de cartas) e itens que o mod já reconheceu uma vez | ✅ o mais próximo num raio de 60 m |
 | Acrobacias: saltos acrobáticos, por baixo da ponte, voos de faca (372) | ✅ ao carregar o save | ✅ automático |
 | Saltos de base (25) | ✋ à mão, a não ser que todos estejam feitos | ✅ o ponto de salto mais próximo no seu caminho dos últimos dois minutos |
 | Locais de meditação | ✋ à mão | ✅ o mais próximo num raio de 60 m |
@@ -208,6 +211,22 @@ Depois de um achado, pode levar de alguns segundos a um minuto. Fique por perto 
 | Outros mods | usado com Kerosene e Dispatch Life, sem conflito. Teclas em comum com o TrueKeys, veja acima |
 
 Com outro build, a exibição no mapa, a sincronização e os ícones do minimapa se desativam sozinhos.
+
+### Mods testados juntos
+
+Rodaram com o mapa na mesma sessão de jogo, sem erros no log do VISE (26 de dezembro de 2026, mapa 1.44). Clique em um nome para abrir a página do mod.
+
+| Mod | Versão testada | Para que serve |
+|---|---|---|
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.1 | Roda o jogo |
+| [VISE](https://github.com/letilav0/VISE) | 1.0.1 | Faz os outros mods funcionarem |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Menu de opções e trapaças |
+| [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Casas, carros e negócios para comprar pelo celular |
+| [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Primeira pessoa no controle |
+| [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Conquistas dentro do jogo |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | Spotify como estação na roda de rádio |
+
+[Configurações para evitar conflitos (em inglês)](docs/MODS-COMPATIBLES.md#english)
 
 ## Privacidade e segurança
 

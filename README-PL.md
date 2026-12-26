@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <sub>Wersja 1.39 · build gry <code>1794606036</code> · VODKA + ViceHook albo VISE · mod autorstwa <b>Dimouch-Mod</b><br>
+  <sub>Wersja 1.44 · build gry <code>1794606036</code> · VODKA + ViceHook albo VISE · mod autorstwa <b>Dimouch-Mod</b><br>
   Nieoficjalna kontynuacja LeonidaInteractiveMap 1.0.0 (<a href="#licencje-i-podziękowania">podziękowania</a>)</sub>
 </p>
 
@@ -40,6 +40,7 @@ Plugin `.asi`, który pokazuje znajdźki i ciekawe miejsca **na mapie gry**, zar
 - 💯 **Zakładka „100%”:** co liczy gra, wiersz po wierszu, i czego ci jeszcze brakuje.
 - 🏙️ **Postęp według dzielnicy:** 29 dzielnic, procent ukończenia każdej i objazd po tym, czego w niej brakuje.
 - ↩️ **Przywracanie postępu:** jedna kopia na każdy dzień gry, przywracana dwoma kliknięciami w ustawieniach.
+- 🔁 **Dopasuj do wczytanego zapisu:** nowa gra albo starszy zapis? Przycisk w ustawieniach usuwa odhaczenia, których ten zapis nie ma.
 - 📍 **Minimapa:** najbliższe brakujące obiekty, z ikonami gry albo moda. Włączasz to w menu.
 - 🔎 **Filtry, wyszukiwanie, własne zestawy** i teleport, wszystko w menu w grze.
 - 🧭 **Trasa i objazd:** GPS gry do najbliższego obiektu albo objazd po 10 najbliższych, przystanek po przystanku.
@@ -77,7 +78,7 @@ Mod przetestowano z ViceHook 0.10.0 i 0.3.3.
 <summary><b>Aktualizacja, sprawdzanie, usuwanie, VISE</b></summary>
 
 - **Z VISE** (polecane): skopiuj te same pliki do folderu `plugins` zamiast `mods`. Dziennik to wtedy `vise.log` obok `vodka.exe`; wiersze moda zaczynają się od `[ViceHook] [LeonidaMap]`. Przetestowane z VISE 0.9.1.
-- **Czy działa?** W `mods\ViceHook.log` jest wiersz `Initializing LeonidaNativeMap v1.39`.
+- **Czy działa?** W `mods\ViceHook.log` jest wiersz `Initializing LeonidaNativeMap v1.44`.
 - **Aktualizacja:** zamknij grę i podmień `LeonidaNativeMap.asi` oraz foldery `data` i `icons`. Zachowaj `LeonidaNativeMap.ini`, `filters.txt`, `presets.txt`, `progress.json` i `learned_items.txt`. Są w nich twoje ustawienia, filtry, zestawy, postępy i wyuczone dopasowania.
 - **Tylko jeden mod mapy naraz:** usuń `LeonidaMap.asi` (oryginalne wydanie) i starsze kopie tego moda pod inną nazwą. Inaczej wczytają się razem z nim.
 - **Twoje postępy** są w `LeonidaMap\progress.json`, obok kopia zapasowa (`progress.json.bak`). Żeby zacząć od zera, zamknij grę i usuń oba pliki.
@@ -128,6 +129,7 @@ Ikony wyprzedzają mapę albo za nią nie nadążają, gdy ją przesuwasz? Spró
 - **Konfiguracja przy pierwszym otwarciu mapy:** język, znaczniki, pierwszy filtr, minimapa, dźwięk. Możesz ją otworzyć ponownie w ustawieniach.
 - **Na mapie pauzy:** ponad 4000 znaczników z MapGenie, do tego te z Gamersky. Są na swoim miejscu także w formacie ultrawide. Po najechaniu pojawia się karta szczegółów z tytułem, miejscem, odległością i stanem, **myszą albo kołem wyboru pada**. Na padzie: **przytrzymaj Y/△**, żeby oznaczyć obiekt z karty jako znaleziony, **przytrzymaj X/□**, żeby się tam teleportować (poza ikonami gry X stawia też znacznik gry; krótkie X go usuwa).
 - **Filtry i zestawy:** filtry zostają do następnej sesji. Do ośmiu własnych zestawień zapisujesz pod nazwą.
+- **Rejestr znalezisk (domyślnie wyłączony):** gdy ustawienie „Rejestr znalezisk (zdjęcie i pozycja)” jest włączone, mod przy każdym podniesionym obiekcie zachowuje kilka zdjęć z gry i twoją pozycję. Karta obiektu potem je pokazuje, a znacznik trafia tam, gdzie obiekt naprawdę leżał. Wszystko zostaje na twoim komputerze (`LeonidaMap\releves`), nic nie jest wysyłane. Zdjęcia wymagają Windows 11. „Edytuj notatkę” pozwala wpisać własną notatkę.
 - **Trasa i objazd:** `U` ustawia cel gry wraz z trasą GPS na najbliższy brakujący obiekt z twoich filtrów (na mapie: na punkt pod kursorem). Gdy go znajdziesz, cel przeskakuje do następnego z tej samej kategorii. `Shift` + `U` zaczyna objazd po 10 najbliższych obiektach (od 5 do 20); cel przesuwa się sam, gdy obiekt jest znaleziony albo gdy byłeś blisko i idziesz dalej. Oba działają też przez przyciski karty szczegółów przy otwartym menu. Z VISE 0.9.8 lub nowszym trasa i objazd mają własną trasę, rysowaną jak trasa misji: twój cel pozostaje twój, a obie trasy widać obok siebie (`route_slot=0` w pliku `.ini`: jak dawniej).
 - **Menu pada:** R3 + krzyżak w dół otwiera w grze (nie na mapie pauzy) małe menu: twoje postępy, najbliższy obiekt (albo przystanek objazdu) i ile brakuje w promieniu 200 m; trasa, objazd i teleport do najbliższego, dla wszystkich filtrów albo jednej kategorii; długość objazdu; krąg poszukiwań; oznaczenie jako znalezione; do tego sekcja **Wyświetlanie** (ikony na mapie, tryb minimapy aż po „Nic”, pokazywanie lub ukrywanie znalezionych obiektów). Góra i dół wybierają, lewo i prawo zmieniają, A/✕ zatwierdza, B/○ zamyka. Dopóki jest otwarte, zabiera grze jej przyciski; w aucie prowadzenie zostaje w grze. Kombinację zmieniasz w ustawieniach (sekcja Klawisze); `pad_menu=0` w `.ini` je wyłącza.
 - **Krąg poszukiwań (bez spoilerów):** ustawienie „Krąg poszukiwań” (sekcja Na mapie albo menu pada): 25, 50, 100 lub 150 m. Każdy jeszcze nieznaleziony obiekt widać tylko jako krąg, w którym leży, zawsze ten sam; obiekt nigdy nie jest w jego środku. Trasa, objazd, teleport i minimapa celują w krąg; karta szczegółów ukrywa tekst poradnika. Utknąłeś? „Pokaż dokładne miejsce”, na karcie szczegółów albo w menu pada.
@@ -143,7 +145,7 @@ Ikony wyprzedzają mapę albo za nią nie nadążają, gdy ją przesuwasz? Spró
 - **Licznik znajdziek:** tablica, która dla każdej grupy pokazuje, czego jeszcze brakuje. Przy otwartym menu przeciągasz ją myszą.
 - **Synchronizacja z grą:** to, co gra zgłasza jako znalezione, zostaje odhaczone, jeśli chcesz, z krótkim dźwiękiem. Mod nigdy nie zdejmuje odhaczenia.
 - **Ikony na minimapie:** gra pokazuje **5, 10 lub 20 najbliższych brakujących obiektów** w promieniu 300 m. Na początku jest to **wyłączone**.
-- **Z VISE (polecane):** ikony gry pokazują ikony moda w twoim motywie, na minimapie i na dużej mapie. Gra rysuje je sama, więc się nie przesuwają. Ustaw „Minimapa” na „Gra (ikony moda)”. Do 40 rodzin na sesję; `vise_icons=0` w `.ini` zostawia ikony gry. Karta gry na ikonie moda pokazuje nazwę obiektu (`blip_names=0`: „Pick-up”, tekst gry).
+- **Z VISE (polecane):** ikony gry pokazują ikony moda w twoim motywie, na minimapie i na dużej mapie. Gra rysuje je sama, więc się nie przesuwają. Ustaw „Minimapa” na „Gra (ikony moda)”. Motyw można zmienić w trakcie gry; `vise_icons=0` w `.ini` zostawia ikony gry. Karta gry na ikonie moda pokazuje nazwę obiektu (`blip_names=0`: „Pick-up”, tekst gry).
 - **Albo ikony moda:** ustaw „Minimapa” na „Mod”. Wtedy mod rysuje własne ikony w twoim motywie. Ustaw też „Rozmiar minimapy w grze” tak jak w grze. To funkcja **eksperymentalna**: jeśli ikony za bardzo się przesuwają, wróć do „Gra”.
 
 <p align="center">
@@ -155,8 +157,8 @@ Ikony wyprzedzają mapę albo za nią nie nadążają, gdy ją przesuwasz? Spró
 
 W zależności od rodzaju gra mówi dokładnie, który obiekt znalazłeś, tylko że jakiś znalazłeś, albo nic. W skrócie:
 
-- **Samo, także znaleziska sprzed moda:** karty kolekcjonerskie, flamingi, wymiana książek, dublony, unikalna broń, nielegalne operacje, akrobacje, napady, drony, wyzwania wyścigowe, strzelnice.
-- **Samo, ale dopiero od teraz:** magazyny, książki i komiksy, street art, zegarki, meteoryty, skoki base, medytacja, bankomaty do wyrwania, laboratoria, wyjątkowe pojazdy (przy skanowaniu).
+- **Samo, także znaleziska sprzed moda:** karty kolekcjonerskie, flamingi, wymiana książek, dublony, unikalna broń, nielegalne operacje, akrobacje, napady, drony, wyzwania wyścigowe, strzelnice, lokacje WAiNK, odkrycia podwodne, kosze, prawie cały street art, style i tatuaże z magazynów.
+- **Samo, ale dopiero od teraz:** magazyny, książki i komiksy, zegarki, meteoryty, skoki base, medytacja, bankomaty do wyrwania, laboratoria, wyjątkowe pojazdy (przy skanowaniu).
 - **Ręcznie:** zwykłe bankomaty, kontakty, nietypowe pojazdy i reszta.
 
 Wyjątki są w tabeli.
@@ -171,7 +173,8 @@ Wyjątki są w tabeli.
 | Nielegalne operacje (40) i ich sejfy (40) | ✅ dla miejsc, które gra zgłasza jako zaliczone | ✅ automatycznie |
 | Unikalne warianty broni (98) | ✅ gdy broń jest w ekwipunku granej postaci | ✅ przy zdobyciu |
 | Magazyny, książki i komiksy | ✋ ręcznie | ✅ przez licznik gry, najbliższy w promieniu 60 m |
-| Street art Ahola, zegarki, meteoryty, pozostałe kosze, tatuaże i style z magazynów, lokacje WAiNK, odkrycia podwodne, obiekty bez nazwy | ✋ ręcznie. Wyjątki: rodzaj znaleziony w całości (street art, zegarki, tatuaże, style Lucii, cztery serie kart) i obiekty, które mod już raz rozpoznał | ✅ najbliższy w promieniu 60 m |
+| Lokacje WAiNK, odkrycia podwodne, kosze, style Jasona; prawie wszystkie: street art Ahola (103 z 112), style Lucii (13 z 15), tatuaże (13 z 17) | ✅ przy wczytaniu zapisu | ✅ automatycznie |
+| Reszta tych rodzajów, zegarki, meteoryty, obiekty bez nazwy | ✋ ręcznie. Wyjątki: rodzaj znaleziony w całości (street art, zegarki, tatuaże, style Lucii, cztery serie kart) i obiekty, które mod już raz rozpoznał | ✅ najbliższy w promieniu 60 m |
 | Akrobacje: skoki kaskaderskie, pod mostem, przeloty na ostrzu noża (372) | ✅ przy wczytaniu zapisu | ✅ automatycznie |
 | Skoki base (25) | ✋ ręcznie, chyba że wszystkie są zaliczone | ✅ najbliższe miejsce skoku na twojej drodze z ostatnich dwóch minut |
 | Miejsca medytacji | ✋ ręcznie | ✅ najbliższe w promieniu 60 m |
@@ -208,6 +211,22 @@ Po znalezisku może to potrwać od kilku sekund do minuty. Zostań w tym czasie 
 | Inne mody | używany z Kerosene i Dispatch Life bez konfliktów. Wspólne klawisze z TrueKeys, patrz wyżej |
 
 Przy innym buildzie wyświetlanie na mapie, synchronizacja i ikony na minimapie same się wyłączają.
+
+### Mody przetestowane razem
+
+Działały z mapą w tej samej sesji gry, bez błędów w dzienniku VISE (26 grudnia 2026, mapa 1.44). Kliknij nazwę, aby otworzyć stronę moda.
+
+| Mod | Testowana wersja | Do czego służy |
+|---|---|---|
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.1 | Uruchamia grę |
+| [VISE](https://github.com/letilav0/VISE) | 1.0.1 | Uruchamia pozostałe mody |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Menu opcji i trainer |
+| [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Domy, samochody i firmy kupowane przez telefon |
+| [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Widok z pierwszej osoby na padzie |
+| [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Osiągnięcia w grze |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | Spotify jako stacja na kole radiowym |
+
+[Ustawienia, które zapobiegają konfliktom (po angielsku)](docs/MODS-COMPATIBLES.md#english)
 
 ## Prywatność i bezpieczeństwo
 

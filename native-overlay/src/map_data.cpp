@@ -178,6 +178,13 @@ bool Dataset::loadFromJson(const std::filesystem::path& path, MapSource src, con
             m.ty = clampCoord(jm.getNumber("ty"), 0.0, 1.0);
             m.wx = clampCoord(jm.getNumber("wx"), -100000.0, 100000.0);
             m.wy = clampCoord(jm.getNumber("wy"), -100000.0, 100000.0);
+            m.ox = m.wx;
+            m.oy = m.wy;
+
+            int mIdx = static_cast<int>(markers.size());
+            int gx = std::clamp(static_cast<int>(m.tx * kGridN), 0, kGridN - 1);
+            int gy = std::clamp(static_cast<int>(m.ty * kGridN), 0, kGridN - 1);
+            grid[gy * kGridN + gx].push_back(mIdx);
 
             m.collectedCached = progress.isCollected(m.progressKey);
             if (m.catIndex >= 0) {
@@ -765,11 +772,24 @@ bool MapDataStore::restoreProgress(const ProgressCopy& copy, const std::string& 
     return true;
 }
 
+int MapDataStore::resyncProgress(const std::vector<std::string>& untick, const std::string& stamp) {
+    ProgressCopy after;
+    after.stamp = stamp;
+    after.readable = true;
+    after.collected = progress.collected;
+    int removed = 0;
+    for (const auto& key : untick) removed += static_cast<int>(after.collected.erase(key));
+    if (removed == 0) return 0;
+    if (!restoreProgress(after, stamp)) return -1;
+    vh::log("Progress: resync to the loaded save, %d marker(s) unticked, %zu left", removed, progress.collected.size());
+    return removed;
+}
+
 void MapDataStore::retryProgressSave() {
     if (m_progressUnsaved) saveProgress(1);  // again soon: the icons do not wait for it
 }
 
-void MapDataStore::ensureKeyIndex() {
+void MapDataStore::ensureKeyIndex() const {
     if (!m_keyIndex.empty()) return;
     for (const Dataset* ds : {&gamersky, &mapgenie}) {
         for (int i = 0; i < static_cast<int>(ds->markers.size()); ++i) {
@@ -794,6 +814,60 @@ std::string MapDataStore::nearestUncollectedKey(const std::vector<std::string>& 
         }
     }
     if (outDist && !best.empty()) *outDist = bestDist;
+    return best;
+}
+
+MarkerRef MapDataStore::refOf(const std::string& key) const {
+    ensureKeyIndex();
+    const auto it = m_keyIndex.find(key);
+    return it == m_keyIndex.end() ? MarkerRef{} : it->second;
+}
+
+bool MapDataStore::setEdit(Marker& m, const MarkerEdit* edit) {
+    const bool place = edit && edit->hasPlace && !edit->original && std::isfinite(edit->x) && std::isfinite(edit->y) && std::isfinite(edit->z) &&
+                       std::hypot(edit->x - m.ox, edit->y - m.oy) <= kMaxMoveM;
+    const double wx = place ? edit->x : m.ox, wy = place ? edit->y : m.oy;
+    const bool changed = wx != m.wx || wy != m.wy;
+    m.wx = wx;
+    m.wy = wy;
+    m.moved = place;
+    m.oz = place ? static_cast<float>(edit->z) : 0.0f;
+    m.wnoteOwn = edit ? utf8ToWide(edit->note) : std::wstring{};
+    return changed;
+}
+
+void MapDataStore::applyEdits(const MarkerEdits& edits) {
+    bool gridOf[2] = {false, false};
+    for (const auto& [key, edit] : edits.all()) {
+        const MarkerRef ref = refOf(key);
+        if (ref.valid() && setEdit(datasetFor(ref.source).markers[static_cast<size_t>(ref.index)], &edit)) {
+            gridOf[ref.source == MapSource::MapGenie ? 1 : 0] = true;
+        }
+    }
+    if (gridOf[0]) gamersky.buildWorldGrid();
+    if (gridOf[1]) mapgenie.buildWorldGrid();
+}
+
+bool MapDataStore::applyEdit(const std::string& key, const MarkerEdit* edit) {
+    const MarkerRef ref = refOf(key);
+    if (!ref.valid()) return false;
+    Dataset& ds = datasetFor(ref.source);
+    if (setEdit(ds.markers[static_cast<size_t>(ref.index)], edit)) ds.buildWorldGrid();
+    return true;
+}
+
+MarkerRef MapDataStore::nearestMarker(MapSource source, double wx, double wy, double maxDist) const {
+    MarkerRef best;
+    double bestDist = maxDist;
+    for (const Dataset* ds : {&gamersky, &mapgenie}) {
+        if (source != MapSource::Both && source != ds->source) continue;
+        for (int i = 0; i < static_cast<int>(ds->markers.size()); ++i) {
+            const double dist = std::hypot(ds->markers[i].wx - wx, ds->markers[i].wy - wy);
+            if (dist > bestDist) continue;
+            bestDist = dist;
+            best = MarkerRef{ds->source, i};
+        }
+    }
     return best;
 }
 
@@ -1006,7 +1080,7 @@ void MapDataStore::search(MapSource activeSource, const std::string& utf8Query,
                                           matchLocal(ds.categories[m.catIndex].wnameLocal) >= 0)) {
                 score = 2;
             } else if ((!m.desc.empty() && toLowerAscii(m.desc).find(q) != std::string::npos) ||
-                       matchLocal(m.wdescLocal) >= 0) {
+                       matchLocal(m.wdescLocal) >= 0 || matchLocal(m.wnoteOwn) >= 0) {
                 score = 1;
             }
             if (score > 0) {

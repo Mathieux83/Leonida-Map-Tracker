@@ -14,7 +14,7 @@ namespace lmap {
 struct Category;
 
 // A picture file as tight straight-alpha RGBA pixels, for the game's blips with the mod's icons (vise_icons.h).
-// Windows only: false elsewhere. COM must be on in the calling thread.
+// COM must be on in the calling thread.
 bool loadPictureRgba(const std::filesystem::path& path, std::vector<uint8_t>& rgba, int& width, int& height);
 
 // The picture a category is drawn with: the mod's own icon (own), or its source's atlas.

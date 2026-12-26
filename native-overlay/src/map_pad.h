@@ -285,12 +285,13 @@ private:
 // The buttons of every controller, as one mask of XInput's bits. connected: one was seen.
 class MapPadReader {
 public:
-    uint32_t read(bool& connected) {
+    uint32_t read(bool& connected, bool playstationHid) {
         connected = false;
+        uint32_t out = 0;
 #ifdef _WIN32
-        uint32_t out = m_ps.read(connected);
-#else
-        uint32_t out = 0;  // PengVIn (Linux): ViceHook's state only
+        // HID enumeration can block the overlay on a virtual controller.
+        // Skip the entire scan when disabled, keeping ViceHook and XInput available.
+        if (playstationHid) out = m_ps.read(connected);
 #endif
         if (vh::api().getPadState) {
             vh::VhPad pad{};

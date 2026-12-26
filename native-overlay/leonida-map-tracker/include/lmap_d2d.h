@@ -333,7 +333,11 @@ HRESULT DWriteCreateFactory(DWRITE_FACTORY_TYPE type, REFIID iid, IUnknown** out
 
 // ---------------------------------------------------------------- WIC
 
+struct WICRect;
 struct IWICBitmapSource : IUnknown {
+    HRESULT GetSize(UINT* width, UINT* height);
+    // The whole picture only (rect null), as straight RGBA: the one format the pictures are kept in
+    HRESULT CopyPixels(const WICRect* rect, UINT stride, UINT size, BYTE* pixels);
     std::shared_ptr<const lmap_d2d::Image> image;
 };
 struct IWICBitmapFrameDecode : IWICBitmapSource {};
@@ -357,6 +361,7 @@ struct IWICImagingFactory : IUnknown {
 };
 extern const CLSID CLSID_WICImagingFactory;
 extern const GUID GUID_WICPixelFormat32bppPBGRA;
+extern const GUID GUID_WICPixelFormat32bppRGBA;
 
 // ---------------------------------------------------------------- DXGI, Direct3D 11, DirectComposition
 

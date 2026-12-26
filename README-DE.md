@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <sub>Stand: Version 1.39 · Spiel-Build <code>1794606036</code> · VODKA + ViceHook oder VISE · Mod von <b>Dimouch-Mod</b><br>
+  <sub>Stand: Version 1.44 · Spiel-Build <code>1794606036</code> · VODKA + ViceHook oder VISE · Mod von <b>Dimouch-Mod</b><br>
   Inoffizielle Weiterentwicklung von LeonidaInteractiveMap 1.0.0 (<a href="#lizenzen-und-dank">Dank</a>)</sub>
 </p>
 
@@ -40,6 +40,7 @@ Ein `.asi`-Plugin, das Sammelobjekte und interessante Orte **auf der Karte des S
 - 💯 **Reiter „100%“:** Was das Spiel zählt, Zeile für Zeile, und was dir noch fehlt.
 - 🏙️ **Fortschritt nach Viertel:** 29 Viertel, wie weit jedes ist, und eine Tour zu dem, was dort noch fehlt.
 - ↩️ **Fortschritt wiederherstellen:** jeden Spieltag eine Kopie, in den Einstellungen mit zwei Klicks zurückgeholt.
+- 🔁 **Mit geladenem Spielstand abgleichen:** Neues Spiel oder älterer Spielstand? Ein Knopf in den Einstellungen entfernt die Häkchen, die dieser Spielstand nicht hat.
 - 📍 **Minimap:** Die nächsten fehlenden Objekte, mit den Symbolen des Spiels oder der Mod. Das schaltest du im Menü ein.
 - 🔎 **Filter, Suche, eigene Vorlagen** und Teleport, alles im Menü im Spiel.
 - 🧭 **Route und Tour:** das GPS des Spiels zum nächsten Objekt, oder eine Tour durch die 10 nächsten, ein Halt nach dem anderen.
@@ -77,7 +78,7 @@ Getestet ist die Mod mit ViceHook 0.10.0 und 0.3.3.
 <summary><b>Aktualisieren, prüfen, entfernen, VISE</b></summary>
 
 - **Mit VISE** (empfohlen): Kopiere dieselben Dateien in den Ordner `plugins` statt `mods`. Das Protokoll ist dann `vise.log` neben `vodka.exe`; die Zeilen der Mod beginnen mit `[ViceHook] [LeonidaMap]`. Getestet mit VISE 0.9.1.
-- **Prüfen, ob es läuft:** In `mods\ViceHook.log` steht eine Zeile `Initializing LeonidaNativeMap v1.39`.
+- **Prüfen, ob es läuft:** In `mods\ViceHook.log` steht eine Zeile `Initializing LeonidaNativeMap v1.44`.
 - **Aktualisieren:** Beende das Spiel und ersetze `LeonidaNativeMap.asi` sowie die Ordner `data` und `icons`. Behalte `LeonidaNativeMap.ini`, `filters.txt`, `presets.txt`, `progress.json` und `learned_items.txt`. Darin stecken deine Einstellungen, Filter, Vorlagen, dein Fortschritt und die gelernten Zuordnungen.
 - **Nur eine Karten-Mod auf einmal:** Entferne `LeonidaMap.asi` (die ursprüngliche Ausgabe) und ältere Kopien dieser Mod unter anderem Namen. Sie würden sonst mitgeladen.
 - **Dein Fortschritt** liegt in `LeonidaMap\progress.json`, daneben eine Sicherung (`progress.json.bak`). Um bei null zu beginnen, beende das Spiel und lösche beide.
@@ -128,6 +129,7 @@ Laufen die Symbole beim Verschieben der Karte voraus oder hinterher? Dann probie
 - **Einrichtung beim ersten Öffnen der Karte:** Sprache, Markierungen, erster Filter, Minimap, Ton. Du kannst sie in den Einstellungen erneut öffnen.
 - **Auf der Pausenkarte:** über 4.000 Markierungen von MapGenie, dazu die von Gamersky. Sie sitzen auch im Ultrawide-Format richtig. Beim Überfahren erscheint eine Detailkarte mit Titel, Ort, Entfernung und Status, **mit der Maus oder dem Auswahlkreis des Controllers**. Mit dem Controller: **Y/△ halten**, um das Objekt der Detailkarte als gefunden zu markieren, **X/□ halten**, um dorthin zu teleportieren (abseits der Symbole des Spiels setzt X auch eine Markierung des Spiels; kurz X drücken entfernt sie).
 - **Filter und Vorlagen:** Filter bleiben bis zur nächsten Sitzung erhalten. Bis zu acht eigene Zusammenstellungen speicherst du unter einem Namen.
+- **Aufzeichnungen (standardmäßig aus):** Ist die Einstellung „Aufzeichnungen (Foto und Position der Funde)“ an, behält die Mod bei jedem aufgehobenen Objekt ein paar Bilder des Spiels und deine Position. Die Karte des Objekts zeigt sie danach, und die Markierung rückt dorthin, wo das Objekt wirklich lag. Alles bleibt auf deinem PC (`LeonidaMap\releves`), nichts wird gesendet. Bilder nur unter Windows 11. Mit „Notiz bearbeiten“ schreibst du deine eigene Notiz.
 - **Route und Tour:** `U` setzt das Ziel des Spiels samt GPS-Route auf das nächste fehlende Objekt deiner Filter (auf der Karte: auf den Punkt unter dem Mauszeiger). Ist es gefunden, springt das Ziel zum nächsten seiner Kategorie. `Umschalt` + `U` startet eine Tour durch die 10 nächsten Objekte (5 bis 20); das Ziel rückt von selbst weiter, wenn das Objekt gefunden ist oder du nah dran warst und weitergehst. Beides geht auch über die Knöpfe der Detailkarte bei offenem Menü. Mit VISE 0.9.8 oder neuer bekommen Route und Tour eine eigene Route, gezeichnet wie die einer Mission: dein Ziel bleibt deins, und beide werden nebeneinander angezeigt (`route_slot=0` in der `.ini`: wie bisher).
 - **Controller-Menü:** R3 + Steuerkreuz unten öffnet im Spiel (nicht auf der Pausenkarte) ein kleines Menü: dein Fortschritt, das nächste Objekt (oder der Halt der Tour) und wie viele im Umkreis von 200 m fehlen; Route, Tour und Teleport zum nächsten, für alle Filter oder eine Kategorie; Länge der Tour; Suchkreis; als gefunden markieren; dazu der Abschnitt **Anzeige** (Symbole auf der Karte, Modus der Minimap bis „Nichts“, gefundene Objekte zeigen oder ausblenden). Hoch und runter zum Wählen, links und rechts zum Ändern, A/✕ bestätigt, B/○ beendet. Solange es offen ist, nimmt es dem Spiel seine Tasten; im Auto bleibt das Fahren beim Spiel. Die Tastenkombination änderst du in den Einstellungen (Abschnitt Tasten); `pad_menu=0` in der `.ini` schaltet es ab.
 - **Suchkreis (ohne Spoiler):** Einstellung „Suchkreis“ (Abschnitt Auf der Karte, oder im Controller-Menü): 25, 50, 100 oder 150 m. Jedes noch nicht gefundene Objekt erscheint nur als Kreis, der es enthält, immer derselbe; das Objekt liegt nie in seiner Mitte. Route, Tour, Teleport und Minimap zielen auf den Kreis; die Detailkarte blendet den Text des Guides aus. Kommst du nicht weiter? „Genauen Ort zeigen“, auf der Detailkarte oder im Controller-Menü.
@@ -143,7 +145,7 @@ Laufen die Symbole beim Verschieben der Karte voraus oder hinterher? Dann probie
 - **Sammelstand:** eine Tafel, die je Gruppe zeigt, was noch fehlt. Bei geöffnetem Menü ziehst du sie mit der Maus.
 - **Abgleich mit dem Spiel:** Was das Spiel als gefunden meldet, wird abgehakt, auf Wunsch mit einem kurzen Ton. Die Mod nimmt nie einen Haken weg.
 - **Symbole auf der Minimap:** Das Spiel zeigt die **5, 10 oder 20 nächsten fehlenden Objekte** im Umkreis von 300 m. Das ist anfangs **ausgeschaltet**.
-- **Mit VISE (empfohlen):** Die Symbole des Spiels zeigen die Symbole der Mod in deinem Theme, auf der Minimap und auf der großen Karte. Das Spiel zeichnet sie selbst, sie verrutschen nicht. Stell „Minimap“ auf „Spiel (Mod-Symbole)“. Bis zu 40 Familien pro Sitzung; `vise_icons=0` in der `.ini` behält die Symbole des Spiels. Die kleine Karte des Spiels auf einem Symbol der Mod zeigt den Namen des Objekts (`blip_names=0`: „Pick-up“, der Text des Spiels).
+- **Mit VISE (empfohlen):** Die Symbole des Spiels zeigen die Symbole der Mod in deinem Theme, auf der Minimap und auf der großen Karte. Das Spiel zeichnet sie selbst, sie verrutschen nicht. Stell „Minimap“ auf „Spiel (Mod-Symbole)“. Das Theme lässt sich im Spiel wechseln; `vise_icons=0` in der `.ini` behält die Symbole des Spiels. Die kleine Karte des Spiels auf einem Symbol der Mod zeigt den Namen des Objekts (`blip_names=0`: „Pick-up“, der Text des Spiels).
 - **Oder die Symbole der Mod:** Stell „Minimap“ auf „Mod“. Dann zeichnet die Mod ihre eigenen Symbole in deinem Theme. Stell auch „Minimap-Größe im Spiel“ so ein wie im Spiel. Das ist **experimentell**: Verrutschen die Symbole zu stark, geh zurück auf „Spiel“.
 
 <p align="center">
@@ -155,8 +157,8 @@ Laufen die Symbole beim Verschieben der Karte voraus oder hinterher? Dann probie
 
 Je nach Art sagt das Spiel genau, welches Objekt du gefunden hast, nur dass es eines war, oder gar nichts. Kurz gesagt:
 
-- **Von selbst, auch Funde vor der Mod:** Sammelkarten, Flamingos, Buchtausch, Dublonen, einzigartige Waffen, illegale Operationen, Stunts, Überfälle, Drohnen, Rennherausforderungen, Schießstände.
-- **Von selbst, aber erst ab jetzt:** Magazine, Bücher und Comics, Streetart, Uhren, Meteoriten, Basejumps, Meditation, abschleppbare Geldautomaten, Labore, außergewöhnliche Fahrzeuge (beim Scannen).
+- **Von selbst, auch Funde vor der Mod:** Sammelkarten, Flamingos, Buchtausch, Dublonen, einzigartige Waffen, illegale Operationen, Stunts, Überfälle, Drohnen, Rennherausforderungen, Schießstände, WAiNK-Locations, Unterwasserentdeckungen, Basketballkörbe, fast die ganze Streetart, Styles und Tattoos aus Magazinen.
+- **Von selbst, aber erst ab jetzt:** Magazine, Bücher und Comics, Uhren, Meteoriten, Basejumps, Meditation, abschleppbare Geldautomaten, Labore, außergewöhnliche Fahrzeuge (beim Scannen).
 - **Von Hand:** normale Geldautomaten, Kontakte, außergewöhnliche Fahrzeuge und der Rest.
 
 Die Ausnahmen stehen in der Tabelle.
@@ -171,7 +173,8 @@ Die Ausnahmen stehen in der Tabelle.
 | Illegale Operationen (40) und ihre Tresore (40) | ✅ für Orte, die das Spiel als erledigt meldet | ✅ automatisch |
 | Einzigartige Waffenvarianten (98) | ✅ wenn die Waffe im Inventar der gespielten Figur ist | ✅ beim Erhalt |
 | Magazine, Bücher und Comics | ✋ von Hand | ✅ über den Zähler des Spiels, das nächste im Umkreis von 60 m |
-| Streetart von Ahol, Uhren, Meteoriten, übrige Körbe, Tattoos und Styles aus Magazinen, WAiNK-Locations, Unterwasserentdeckungen, unbenannte Objekte | ✋ von Hand. Ausnahmen: eine ganz gefundene Art (Streetart, Uhren, Tattoos, Lucias Styles, vier Kartenserien) und Objekte, die die Mod schon einmal erkannt hat | ✅ das nächste im Umkreis von 60 m |
+| WAiNK-Locations, Unterwasserentdeckungen, Basketballkörbe, Jasons Styles; fast alle: Streetart von Ahol (103 von 112), Lucias Styles (13 von 15), Tattoos (13 von 17) | ✅ beim Laden des Spielstands | ✅ automatisch |
+| Der Rest dieser Arten, Uhren, Meteoriten, unbenannte Objekte | ✋ von Hand. Ausnahmen: eine ganz gefundene Art (Streetart, Uhren, Tattoos, Lucias Styles, vier Kartenserien) und Objekte, die die Mod schon einmal erkannt hat | ✅ das nächste im Umkreis von 60 m |
 | Stunts: Stuntsprünge, unter der Brücke, Messerflüge (372) | ✅ beim Laden des Spielstands | ✅ automatisch |
 | Basejumps (25) | ✋ von Hand, außer alle sind geschafft | ✅ der nächste Absprungort auf deinem Weg der letzten zwei Minuten |
 | Meditationsorte | ✋ von Hand | ✅ der nächste im Umkreis von 60 m |
@@ -208,6 +211,22 @@ Nach einem Fund kann es ein paar Sekunden bis eine Minute dauern. Bleib so lange
 | Andere Mods | mit Kerosene und Dispatch Life benutzt, ohne Konflikt. Gemeinsame Tasten mit TrueKeys, siehe oben |
 
 Mit einem anderen Build schalten sich Kartenanzeige, Abgleich und Minimap-Symbole selbst ab.
+
+### Zusammen getestete Mods
+
+Sie liefen mit der Karte in derselben Spielsitzung, ohne Fehler im Protokoll von VISE (26. Dezember 2026, Karte 1.44). Ein Klick auf den Namen öffnet die Seite der Mod.
+
+| Mod | Getestete Version | Wozu sie dient |
+|---|---|---|
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.1 | Startet das Spiel |
+| [VISE](https://github.com/letilav0/VISE) | 1.0.1 | Lässt die anderen Mods laufen |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Options- und Trainer-Menü |
+| [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Häuser, Autos und Geschäfte über das Handy kaufen |
+| [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Egoperspektive mit dem Controller |
+| [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Erfolge im Spiel |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | Spotify als Sender im Radio-Rad |
+
+[Einstellungen, die Konflikte vermeiden (Englisch)](docs/MODS-COMPATIBLES.md#english)
 
 ## Datenschutz und Sicherheit
 
