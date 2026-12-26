@@ -211,12 +211,12 @@ Mit einem anderen Build schalten sich Kartenanzeige, Abgleich und Minimap-Symbol
 
 ### Zusammen getestete Mods
 
-Sie liefen mit der Karte in derselben Spielsitzung, ohne Fehler im Protokoll von VISE (25. Dezember 2026, Karte 1.41). Ein Klick auf den Namen öffnet die Seite der Mod.
+Sie liefen mit der Karte in derselben Spielsitzung, ohne Fehler im Protokoll von VISE (26. Dezember 2026, Karte 1.44). Ein Klick auf den Namen öffnet die Seite der Mod.
 
 | Mod | Getestete Version | Wozu sie dient |
 |---|---|---|
-| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.0.2 | Startet das Spiel |
-| [VISE](https://github.com/letilav0/VISE) | 0.9.10 | Lässt die anderen Mods laufen |
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.1 | Startet das Spiel |
+| [VISE](https://github.com/letilav0/VISE) | 1.0.1 | Lässt die anderen Mods laufen |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Options- und Trainer-Menü |
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Häuser, Autos und Geschäfte über das Handy kaufen |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Egoperspektive mit dem Controller |

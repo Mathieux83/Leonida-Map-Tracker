@@ -211,12 +211,12 @@
 
 ### 一起测试过的模组
 
-它们与地图在同一次游戏中一起运行，VISE 日志中没有错误（2026 年 12 月 25 日，地图 1.41）。点击名称即可打开模组页面。
+它们与地图在同一次游戏中一起运行，VISE 日志中没有错误（2026 年 12 月 26 日，地图 1.44）。点击名称即可打开模组页面。
 
 | 模组 | 测试版本 | 用途 |
 |---|---|---|
-| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.0.2 | 运行游戏 |
-| [VISE](https://github.com/letilav0/VISE) | 0.9.10 | 让其他模组运行 |
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.1 | 运行游戏 |
+| [VISE](https://github.com/letilav0/VISE) | 1.0.1 | 让其他模组运行 |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | 选项与修改器菜单 |
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | 用手机购买房屋、汽车和商铺 |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | 用手柄切换第一人称视角 |

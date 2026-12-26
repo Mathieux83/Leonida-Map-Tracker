@@ -211,12 +211,12 @@
 
 ### Моды, проверенные вместе
 
-Они работали с картой в одной игровой сессии, без ошибок в журнале VISE (25 декабря 2026, карта 1.41). Нажми на название, чтобы открыть страницу мода.
+Они работали с картой в одной игровой сессии, без ошибок в журнале VISE (26 декабря 2026, карта 1.44). Нажми на название, чтобы открыть страницу мода.
 
 | Мод | Проверенная версия | Для чего нужен |
 |---|---|---|
-| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.0.2 | Запускает игру |
-| [VISE](https://github.com/letilav0/VISE) | 0.9.10 | Обеспечивает работу других модов |
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.1 | Запускает игру |
+| [VISE](https://github.com/letilav0/VISE) | 1.0.1 | Обеспечивает работу других модов |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Меню настроек и читов |
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Дома, машины и бизнесы, которые можно купить через телефон |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Вид от первого лица на геймпаде |

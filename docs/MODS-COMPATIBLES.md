@@ -3,13 +3,13 @@
 ## Français
 
 Ces mods ont tourné ensemble dans la même partie, sans erreur dans le journal de VISE.
-Test du 25 décembre 2026 : Windows 11, jeu 1.0.2.1, Vodka Continued 1.0.2.
+Test du 26 décembre 2026 : Windows 11, jeu 1.0.2.1, Vodka Continued 1.1.1.
 
 | Mod | Version testée | À quoi il sert |
 |---|---|---|
-| [Leonida Map Tracker](https://github.com/dimouch-design/Leonida-Map-Tracker) | 1.41 | Carte des objets à collecter et suivi des 100 % |
-| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.0.2 | Lance le jeu |
-| [VISE](https://github.com/letilav0/VISE) | 0.9.10 | Fait fonctionner les autres mods |
+| [Leonida Map Tracker](https://github.com/dimouch-design/Leonida-Map-Tracker) | 1.44 | Carte des objets à collecter et suivi des 100 % |
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.1 | Lance le jeu |
+| [VISE](https://github.com/letilav0/VISE) | 1.0.1 | Fait fonctionner les autres mods |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Menu d'options et de triche |
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Maisons, voitures et commerces à acheter depuis le téléphone |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Première personne à la manette |
@@ -25,13 +25,13 @@ Chaque fonction de chaque mod n'a pas été essayée. Une autre version peut se 
 ## English
 
 These mods ran together in the same game session, with no error in VISE's log.
-Tested on 25 December 2026: Windows 11, game 1.0.2.1, Vodka Continued 1.0.2.
+Tested on 26 December 2026: Windows 11, game 1.0.2.1, Vodka Continued 1.1.1.
 
 | Mod | Tested version | What it does |
 |---|---|---|
-| [Leonida Map Tracker](https://github.com/dimouch-design/Leonida-Map-Tracker) | 1.41 | Collectibles map and 100% tracking |
-| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.0.2 | Runs the game |
-| [VISE](https://github.com/letilav0/VISE) | 0.9.10 | Runs the other mods |
+| [Leonida Map Tracker](https://github.com/dimouch-design/Leonida-Map-Tracker) | 1.44 | Collectibles map and 100% tracking |
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.1 | Runs the game |
+| [VISE](https://github.com/letilav0/VISE) | 1.0.1 | Runs the other mods |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Options and trainer menu |
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Homes, cars and businesses to buy from the phone |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | First-person view on a gamepad |

@@ -211,12 +211,12 @@ Com outro build, a exibição no mapa, a sincronização e os ícones do minimap
 
 ### Mods testados juntos
 
-Rodaram com o mapa na mesma sessão de jogo, sem erros no log do VISE (25 de dezembro de 2026, mapa 1.41). Clique em um nome para abrir a página do mod.
+Rodaram com o mapa na mesma sessão de jogo, sem erros no log do VISE (26 de dezembro de 2026, mapa 1.44). Clique em um nome para abrir a página do mod.
 
 | Mod | Versão testada | Para que serve |
 |---|---|---|
-| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.0.2 | Roda o jogo |
-| [VISE](https://github.com/letilav0/VISE) | 0.9.10 | Faz os outros mods funcionarem |
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.1 | Roda o jogo |
+| [VISE](https://github.com/letilav0/VISE) | 1.0.1 | Faz os outros mods funcionarem |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Menu de opções e trapaças |
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Casas, carros e negócios para comprar pelo celular |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Primeira pessoa no controle |

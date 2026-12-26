@@ -342,12 +342,12 @@ Sur un autre build, l'affichage sur la carte, la synchronisation et les repères
 
 #### Mods testés ensemble
 
-Ils ont tourné avec la carte dans la même partie, sans erreur dans le journal de VISE (25 décembre 2026, carte 1.41). Cliquez sur un nom pour ouvrir la page du mod.
+Ils ont tourné avec la carte dans la même partie, sans erreur dans le journal de VISE (26 décembre 2026, carte 1.44). Cliquez sur un nom pour ouvrir la page du mod.
 
 | Mod | Version testée | À quoi il sert |
 |---|---|---|
-| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.0.2 | Lance le jeu |
-| [VISE](https://github.com/letilav0/VISE) | 0.9.10 | Fait fonctionner les autres mods |
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.1 | Lance le jeu |
+| [VISE](https://github.com/letilav0/VISE) | 1.0.1 | Fait fonctionner les autres mods |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Menu d'options et de triche |
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Maisons, voitures et commerces à acheter depuis le téléphone |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Première personne à la manette |
@@ -549,12 +549,12 @@ On another build, the map display, the game sync and the blips switch themselves
 
 #### Mods tested together
 
-They ran with the map in the same game session, with no error in VISE's log (25 December 2026, map 1.41). Click a name to open the mod's page.
+They ran with the map in the same game session, with no error in VISE's log (26 December 2026, map 1.44). Click a name to open the mod's page.
 
 | Mod | Tested version | What it does |
 |---|---|---|
-| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.0.2 | Runs the game |
-| [VISE](https://github.com/letilav0/VISE) | 0.9.10 | Runs the other mods |
+| [Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued) | 1.1.1 | Runs the game |
+| [VISE](https://github.com/letilav0/VISE) | 1.0.1 | Runs the other mods |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) | 0.15.0-alpha | Options and trainer menu |
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Homes, cars and businesses to buy from the phone |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | First-person view on a gamepad |
