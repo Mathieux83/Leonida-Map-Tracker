@@ -2,6 +2,11 @@
 
 Le numéro apparaît dans `mods\ViceHook.log` à la ligne `Initializing LeonidaNativeMap v…`. Jusqu'à la `1.0.0-fr.14`, il reprenait celui du projet d'origine suivi de `-fr.N` ; depuis, les versions sont numérotées `1.1`, `1.2`, `1.3`…
 
+## 1.44 — à venir
+
+- **PengVIn : les icônes du mod s'affichent vraiment sur les repères du jeu, avec VISE** (#28). Le mod joignait VISE, mais ne savait pas lire ses propres images d'icônes sous PengVIn. Pas encore essayé en jeu. Rien ne change sous Windows.
+- **Icônes masquées (touche `O`) : le mod ne travaille plus pour rien sur la carte** (#30). Sa fenêtre était redessinée à chaque mouvement de la carte, jusqu'à la fréquence de l'écran, alors qu'il n'y avait plus d'icônes. Elle ne l'est plus ; si le bandeau de la carte est désactivé aussi, elle est cachée.
+
 ## 1.43 — 25 décembre 2026
 
 - **Relevés : une photo et la position de chaque objet ramassé.** Nouveau réglage, **désactivé par défaut**, à côté de la synchronisation avec le jeu. Activé, le mod prend une petite photo par seconde quand vous êtes à pied à moins de 40 m d'un marqueur non trouvé, et garde les dernières au moment du ramassage, avec votre position. Une touche « Photo », à choisir dans les réglages, en prend une à la demande. Tout reste sur votre PC, dans `LeonidaMap\releves` ; rien n'est envoyé. 1 Go de photos au plus. Les photos montrent la seule fenêtre du jeu (Windows 11) ; sous Windows 10 et PengVIn, seules les positions sont notées.

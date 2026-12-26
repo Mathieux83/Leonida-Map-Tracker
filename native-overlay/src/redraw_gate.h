@@ -20,7 +20,7 @@ public:
 
     bool needed(double nowSec, const OverlayAppState& st, const PlayerTelemetry& tel, int viewW, int viewH) {
         // While playing too only what changes is drawn: the minimap keeps the window shown (#10)
-        const bool live = st.menuOpen || st.padMenuOpen || st.pinnedMarker.valid() || st.toastTimer > 0.0 ||
+        const bool live = st.menuOpen || st.padMenuOpen || (st.pinnedMarker.valid() && !markersHidden(st)) || st.toastTimer > 0.0 ||
                           st.cfg.cursorProbe > 0;
         Picture now = live ? Picture{} : picture(st, tel, viewW, viewH);
         // The picture below lists everything the still map draws (pins, banner,
@@ -84,6 +84,9 @@ private:
         }
     };
 
+    // The map open with the markers hidden (O): the banner is all there is, and it does not follow the map (#30)
+    static bool markersHidden(const OverlayAppState& st) { return st.nativeMap.active && !st.cfg.overlayEnabled; }
+
     // While playing, nothing but the player's place and the minimap's is not as it was drawn
     bool onlyMoved(const Picture& now) const {
         if (now.mapActive || m_last.mapActive) return false;
@@ -97,14 +100,17 @@ private:
 
     static Picture picture(const OverlayAppState& st, const PlayerTelemetry& tel, int viewW, int viewH) {
         Picture p;
-        p.camera = st.nativeMap.fullComposite;
-        p.zPlane = st.nativeMap.zPlane;
-        p.vpW = st.nativeMap.vpW;
-        p.vpH = st.nativeMap.vpH;
-        p.camCenterX = st.nativeMap.camCenterX;
-        p.camCenterY = st.nativeMap.camCenterY;
-        p.camZoom = st.nativeMap.camZoom;
-        p.inInterior = st.nativeMap.inInterior;
+        if (!markersHidden(st)) {
+            p.camera = st.nativeMap.fullComposite;
+            p.zPlane = st.nativeMap.zPlane;
+            p.vpW = st.nativeMap.vpW;
+            p.vpH = st.nativeMap.vpH;
+            p.camCenterX = st.nativeMap.camCenterX;
+            p.camCenterY = st.nativeMap.camCenterY;
+            p.camZoom = st.nativeMap.camZoom;
+            p.inInterior = st.nativeMap.inInterior;
+            p.pinFade = st.pinFade;
+        }
         p.viewW = viewW;
         p.viewH = viewH;
         p.hovered = st.hoveredMarker;
@@ -127,7 +133,6 @@ private:
         p.trackerY = st.cfg.trackerY;
         p.iconScale = st.cfg.iconScale;
         p.uiScale = st.cfg.uiScale;
-        p.pinFade = st.pinFade;
         p.iconStyle = st.cfg.iconStyle;
         p.iconSet = st.cfg.iconSet;
         p.opacity = st.cfg.overlayOpacity;

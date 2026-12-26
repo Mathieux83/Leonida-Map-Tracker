@@ -479,8 +479,7 @@ void OverlayWindow::syncToGameWindow() {
         setMenuMode(false, false);
     }
 
-    bool needDraw = m_state.nativeMap.active || m_state.menuOpen || m_state.minimapSnap.active ||
-                    m_state.cfg.showNearbyHud || m_state.toastTimer > 0.0 || m_state.padMenuOpen;
+    const bool needDraw = m_state.windowWanted();
     // Without its graphics the window is not see-through but white, over the whole game (Proton, #8)
     bool shouldShow = ourProcActive && needDraw && graphicsReady();
     if (shouldShow != m_visible) {

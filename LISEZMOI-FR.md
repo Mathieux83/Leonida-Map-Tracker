@@ -68,7 +68,7 @@ Le numéro de version apparaît dans `ViceHook.log` à la ligne `Initializing Le
 Les mesures et une grande partie du travail viennent de [Mathieux83](https://github.com/Mathieux83).
 
 - `map_data` (1.14) : les marqueurs sont rangés dans une grille de 512 m ; seules les cases visibles sont parcourues.
-- `redraw_gate.h` (1.18) : rien n'est redessiné tant que rien ne change à l'écran, sauf un filet de sécurité toutes les cinq secondes (1.19). Tout ce qui change l'image doit figurer dans `Picture`. Menu ouvert, message ou point épinglé : toujours dessiné.
+- `redraw_gate.h` (1.18) : rien n'est redessiné tant que rien ne change à l'écran, sauf un filet de sécurité toutes les cinq secondes (1.19). Tout ce qui change l'image doit figurer dans `Picture`. Menu ouvert, message ou point épinglé : toujours dessiné. Icônes masquées (`O`) sur la carte : la caméra ne compte plus, seul le bandeau est dessiné, et sans lui la fenêtre est cachée (`OverlayAppState::windowWanted`, #30).
 - `pin_sprites.h` (1.19) : chaque icône (catégorie, cochée ou non, taille par pas de 0,5) est dessinée une fois dans une petite image, puis recopiée en un seul appel. Depuis la 1.21, quelques-unes sont préparées par image (6 au moins, puis 1,5 ms au plus ; 6 ms pour celles qui n'ont encore aucune image), et la dernière image connue est étirée en attendant.
 - `CameraSyncBuffer::push` (1.19) : après un arrêt de plus de 0,15 s, le départ est étalé sur une image du jeu. Sur une image longue en plein mouvement, non : la carte elle-même saute, et les icônes partiraient avant elle.
 - Repères mesurés hors du jeu sur une machine (3440 × 1440) : environ 1,2 ms par image pour 2 560 icônes en déplacement, 3 ms au pire en zoomant, une image de 20 ms environ à l'ouverture de la carte.

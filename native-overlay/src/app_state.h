@@ -448,6 +448,12 @@ struct OverlayAppState {
     }
 
     bool focusActive() const { return progressFocus >= 0 || data.districtFilter >= 0; }
+    // Whether the mod has something to show in its window. Over the map with the markers hidden (O), only the
+    // banner: without it the window goes, a see-through one over the game still has a cost (#30)
+    bool windowWanted() const {
+        const bool onMap = nativeMap.active && (cfg.overlayEnabled || cfg.showMapBanner || cfg.cursorProbe > 0);
+        return onMap || menuOpen || minimapSnap.active || cfg.showNearbyHud || toastTimer > 0.0 || padMenuOpen;
+    }
     bool hidingCollected() const { return cfg.hideCollected || focusActive(); }
 
     struct ProgressMarkers { int total = 0; int collected = 0; };

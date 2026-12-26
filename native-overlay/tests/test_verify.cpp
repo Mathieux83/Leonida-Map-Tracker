@@ -4732,7 +4732,8 @@ int main(int argc, char** argv) {
             {"card scrolled", [&] { st.detailScroll = 44.0f; }},
             {"marker ticked", [&] { ++cat.collectedCount; }},
             {"marker unticked", [&] { --cat.collectedCount; }},
-            {"markers hidden", [&] { st.cfg.overlayEnabled = !st.cfg.overlayEnabled; }},
+            {"markers hidden", [&] { st.cfg.overlayEnabled = false; }},
+            {"markers shown", [&] { st.cfg.overlayEnabled = true; }},
             {"source", [&] { st.cfg.source = lmap::MapSource::Both; }},
             {"collected hidden", [&] { st.cfg.hideCollected = !st.cfg.hideCollected; }},
             {"sync delay", [&] { st.cfg.autoSync = false; st.cfg.syncDelayMs += 5; }},
@@ -4765,6 +4766,63 @@ int main(int argc, char** argv) {
         ask();
         gate.reset();
         CHECK(ask() && !ask());
+
+        // The markers hidden (O), nothing drawn follows the map: moving it draws nothing, not 159 times a second (#30)
+        {
+            const lmap::Config shownCfg = st.cfg;
+            const auto shownMap = st.nativeMap;
+            const float shownFade = st.pinFade;
+            st.cfg.overlayEnabled = false;
+            CHECK(ask() && !ask());
+            for (int i = 0; i < 5; ++i) {
+                st.nativeMap.fullComposite.c[3][0] += 0.5f;
+                st.nativeMap.camCenterX += 1.0f;
+                st.nativeMap.camZoom += 0.1f;
+                st.pinFade *= 0.9f;
+                CHECK(!ask());
+            }
+            st.pinnedMarker = {lmap::MapSource::MapGenie, 5};  // its beacon is hidden with them
+            st.nativeMap.camCenterX += 1.0f;
+            CHECK(!ask() && !ask());
+            ++cat.collectedCount;  // the banner counts it
+            CHECK(ask() && !ask());
+            --cat.collectedCount;
+            CHECK(ask() && !ask());
+            st.menuOpen = true;
+            CHECK(ask() && ask());
+            st.menuOpen = false;
+            CHECK(ask() && !ask());
+            st.cfg.overlayEnabled = true;
+            CHECK(ask() && ask());  // the pinned marker is back
+            st.pinnedMarker = {};
+            st.cfg = shownCfg;
+            st.nativeMap = shownMap;
+            st.pinFade = shownFade;
+            CHECK(ask() && !ask());
+        }
+
+        // The window itself: over the map only when something of the mod shows there (#30)
+        {
+            lmap::OverlayAppState w;
+            CHECK(!w.windowWanted());
+            w.nativeMap.active = true;
+            CHECK(w.windowWanted());
+            w.cfg.overlayEnabled = false;
+            CHECK(w.cfg.showMapBanner && w.windowWanted());  // the banner stays, and says how to bring them back
+            w.cfg.showMapBanner = false;
+            CHECK(!w.windowWanted());
+            w.toastTimer = 1.0;
+            CHECK(w.windowWanted());
+            w.toastTimer = 0.0;
+            w.menuOpen = true;
+            CHECK(w.windowWanted());
+            w.menuOpen = false;
+            w.cfg.cursorProbe = 1;  // the research marks
+            CHECK(w.windowWanted());
+            w.cfg.cursorProbe = 0;
+            w.cfg.overlayEnabled = true;
+            CHECK(w.windowWanted());
+        }
 
         // Animated or interactive: every time, then once more when it is over
         st.toastTimer = 1.0;
