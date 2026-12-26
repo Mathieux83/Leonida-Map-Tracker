@@ -352,6 +352,7 @@ Ils ont tourné avec la carte dans la même partie, sans erreur dans le journal 
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Maisons, voitures et commerces à acheter depuis le téléphone |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Première personne à la manette |
 | [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Succès affichés en jeu |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | Spotify comme station sur la roue des radios |
 
 [Réglages à respecter pour éviter les conflits](docs/MODS-COMPATIBLES.md#français)
 
@@ -559,6 +560,7 @@ They ran with the map in the same game session, with no error in VISE's log (26 
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Homes, cars and businesses to buy from the phone |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | First-person view on a gamepad |
 | [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | In-game achievements |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | Spotify as a station on the radio wheel |
 
 [Settings to follow to avoid conflicts](docs/MODS-COMPATIBLES.md#english)
 

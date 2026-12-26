@@ -221,6 +221,7 @@ Rodaram com o mapa na mesma sessão de jogo, sem erros no log do VISE (26 de dez
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Casas, carros e negócios para comprar pelo celular |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Primeira pessoa no controle |
 | [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Conquistas dentro do jogo |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | Spotify como estação na roda de rádio |
 
 [Configurações para evitar conflitos (em inglês)](docs/MODS-COMPATIBLES.md#english)
 

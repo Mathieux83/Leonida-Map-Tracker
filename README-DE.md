@@ -221,6 +221,7 @@ Sie liefen mit der Karte in derselben Spielsitzung, ohne Fehler im Protokoll von
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Häuser, Autos und Geschäfte über das Handy kaufen |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Egoperspektive mit dem Controller |
 | [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Erfolge im Spiel |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | Spotify als Sender im Radio-Rad |
 
 [Einstellungen, die Konflikte vermeiden (Englisch)](docs/MODS-COMPATIBLES.md#english)
 

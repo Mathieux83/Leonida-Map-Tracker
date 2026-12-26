@@ -14,6 +14,7 @@ Test du 26 décembre 2026 : Windows 11, jeu 1.0.2.1, Vodka Continued 1.1.1.
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Maisons, voitures et commerces à acheter depuis le téléphone |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Première personne à la manette |
 | [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Succès affichés en jeu |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | Spotify comme station sur la roue des radios |
 
 **Bon à savoir**
 - **Native First Person** : coupez la première personne du lanceur (F7 ou menu F10) et n'utilisez pas celle de Kerosene en même temps.
@@ -36,6 +37,7 @@ Tested on 26 December 2026: Windows 11, game 1.0.2.1, Vodka Continued 1.1.1.
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Homes, cars and businesses to buy from the phone |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | First-person view on a gamepad |
 | [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | In-game achievements |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | Spotify as a station on the radio wheel |
 
 **Good to know**
 - **Native First Person**: turn off the launcher's own first person (F7 or the F10 menu), and don't use Kerosene's at the same time.

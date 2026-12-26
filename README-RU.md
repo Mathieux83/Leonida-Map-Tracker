@@ -221,6 +221,7 @@
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Дома, машины и бизнесы, которые можно купить через телефон |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Вид от первого лица на геймпаде |
 | [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Достижения в игре |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | Spotify как станция на колесе радио |
 
 [Настройки, которые помогают избежать конфликтов (на английском)](docs/MODS-COMPATIBLES.md#english)
 

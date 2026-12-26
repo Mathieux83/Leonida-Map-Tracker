@@ -221,6 +221,7 @@ Funcionaron con el mapa en la misma partida, sin errores en el registro de VISE 
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | Casas, coches y negocios que se compran desde el teléfono |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | Primera persona con el mando |
 | [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | Logros dentro del juego |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | Spotify como emisora en la rueda de radio |
 
 [Ajustes para evitar conflictos (en inglés)](docs/MODS-COMPATIBLES.md#english)
 

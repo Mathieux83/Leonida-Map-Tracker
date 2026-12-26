@@ -221,6 +221,7 @@
 | [Vice Living](https://github.com/pictoe/vice-living) | 1.21 | 用手机购买房屋、汽车和商铺 |
 | [Native First Person](https://github.com/0xAuro/NativeFirstPerson) | 0.6.0 | 用手柄切换第一人称视角 |
 | [Meritline](https://github.com/iamdopamine/Meritline) | 1.8.1 | 游戏内成就 |
+| [GTA VI Spotify Radio](https://github.com/c4k3ss/GTA-VI-Spotify-Radio) | 0.3.4 | 在电台轮盘中加入 Spotify 电台 |
 
 [避免冲突的设置（英文）](docs/MODS-COMPATIBLES.md#english)
 
