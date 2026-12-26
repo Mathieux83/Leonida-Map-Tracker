@@ -538,6 +538,7 @@ HRESULT handOut(IUnknown* fresh, REFIID iid, void** out) {
 
 const CLSID CLSID_WICImagingFactory{nullptr};
 const GUID GUID_WICPixelFormat32bppPBGRA{nullptr};
+const GUID GUID_WICPixelFormat32bppRGBA{nullptr};
 
 HRESULT CoCreateInstance(REFCLSID clsid, IUnknown*, DWORD, REFIID iid, void** out) {
     if (!out) return E_INVALIDARG;
@@ -565,6 +566,22 @@ HRESULT IDWriteFactory::CreateTextFormat(const wchar_t*, IDWriteFontCollection*,
 HRESULT IDWriteFactory::CreateEllipsisTrimmingSign(IDWriteTextFormat*, IDWriteInlineObject** out) {
     if (!out) return E_INVALIDARG;
     *out = new IDWriteInlineObject;
+    return S_OK;
+}
+
+HRESULT IWICBitmapSource::GetSize(UINT* width, UINT* height) {
+    if (!width || !height || !image) return E_INVALIDARG;
+    *width = image->width;
+    *height = image->height;
+    return S_OK;
+}
+
+HRESULT IWICBitmapSource::CopyPixels(const WICRect* rect, UINT stride, UINT size, BYTE* pixels) {
+    if (rect || !pixels || !image) return E_INVALIDARG;
+    // Empty once the picture is drawn: its pixels went to level 0 (frame.h)
+    const size_t bytes = static_cast<size_t>(image->width) * image->height * 4;
+    if (stride != image->width * 4 || size < bytes || image->rgba.size() != bytes) return E_INVALIDARG;
+    std::memcpy(pixels, image->rgba.data(), bytes);
     return S_OK;
 }
 

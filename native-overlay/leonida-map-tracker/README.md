@@ -59,6 +59,7 @@ g++ 12 or later (or clang++ 15 or later):
 ```sh
 native-overlay/leonida-map-tracker/build.sh            # or --debug; CXX, CXXFLAGS and LDFLAGS are used
 native-overlay/leonida-map-tracker/tests/smoke.sh      # loads the built mod into a stand-in for PengVIn
+native-overlay/leonida-map-tracker/tests/picture.sh    # reads the icon pictures as the mod does for VISE
 ```
 
 `dist/leonida-map-tracker/` is the mod's folder: `mod.toml`, `libleonida_map_tracker.so`, `fonts/` (read from
