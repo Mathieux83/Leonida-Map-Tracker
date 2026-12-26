@@ -2,9 +2,9 @@
 
 Le numéro apparaît dans `mods\ViceHook.log` à la ligne `Initializing LeonidaNativeMap v…`. Jusqu'à la `1.0.0-fr.14`, il reprenait celui du projet d'origine suivi de `-fr.N` ; depuis, les versions sont numérotées `1.1`, `1.2`, `1.3`…
 
-## 1.44 — à venir
+## 1.44 — 26 décembre 2026
 
-- **PengVIn : les icônes du mod s'affichent vraiment sur les repères du jeu, avec VISE** (#28). Le mod joignait VISE, mais ne savait pas lire ses propres images d'icônes sous PengVIn. Pas encore essayé en jeu. Rien ne change sous Windows.
+- **PengVIn : les icônes du mod s'affichent vraiment sur les repères du jeu, avec VISE** (#28). Le mod joignait VISE, mais ne savait pas lire ses propres images d'icônes sous PengVIn. Essayé en jeu par [ixanza](https://github.com/ixanza). Rien ne change sous Windows.
 - **Icônes masquées (touche `O`) : le mod ne travaille plus pour rien sur la carte** (#30). Sa fenêtre était redessinée à chaque mouvement de la carte, jusqu'à la fréquence de l'écran, alors qu'il n'y avait plus d'icônes. Elle ne l'est plus ; si le bandeau de la carte est désactivé aussi, elle est cachée.
 
 ## 1.43 — 25 décembre 2026
